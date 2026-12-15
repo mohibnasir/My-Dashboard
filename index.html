@@ -61,7 +61,7 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF}
 <nav id="nav">
   <a href="#summary">Provincial summary</a><a href="#monthly">Monthly</a><a href="#quarterly">Quarterly</a><a href="#half">Half year</a><a href="#yearly">Yearly</a><a href="#maps">Maps</a>
 </nav>
-<div id="err" hidden>Could not read <b>data.csv</b>. Keep it in the same folder as index.html and open the page through GitHub Pages or a local server, not by double-clicking the file.</div>
+<div id="err" hidden>Could not read the data. If you use data.csv, keep it next to index.html and open the page through GitHub Pages or a local server. If you use a Google Sheet, check the published CSV link in DATA_URL.</div>
 <main>
 <div class="page" id="p-summary">
   <div class="cards" id="cards"></div>
@@ -123,6 +123,8 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF}
 </main>
 
 <script>
+// DATA SOURCE: keep 'data.csv' for the file in this folder, or paste your Google Sheet "published CSV" link here.
+const DATA_URL='https://docs.google.com/spreadsheets/d/e/2PACX-1vSpHNBUrE3KM7BuDjTA6CVSM5EpzE8mrJpBzahASE3QAoCxVYmGQ7ZaYxTdLnRTDIv7gky7WOjFi9Nq/pub?gid=0&single=true&output=csv';
 const $=s=>document.querySelector(s);
 const MO=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const MN=MO.map(m=>m.slice(0,3));
@@ -138,7 +140,10 @@ let all=[],cur=[],charts={},maps=[];
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
 function pDate(s){
-  const m=String(s||'').trim().match(/^(\d{1,2})(?:-\d{1,2})?[- ]([A-Za-z]{3})[a-z]*[- ](\d{2,4})$/);if(!m)return null;
+  s=String(s||'').trim();
+  let n=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(n)return{y:+n[1],m:n[2]-1};
+  n=s.match(/^(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})$/);if(n)return{y:+n[3]<100?2000+ +n[3]:+n[3],m:n[2]-1};
+  const m=s.match(/^(\d{1,2})(?:-\d{1,2})?[- ]([A-Za-z]{3})[a-z]*[- ](\d{2,4})$/);if(!m)return null;
   const mi=MN.findIndex(x=>x.toLowerCase()===m[2].toLowerCase());if(mi<0)return null;
   return{y:+m[3]<100?2000+ +m[3]:+m[3],m:mi};
 }
@@ -157,7 +162,7 @@ function parseRow(o){
 }
 const decode=b=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('windows-1252').decode(b)}};
 
-fetch('data.csv').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{
+fetch(DATA_URL).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{
   all=Papa.parse(decode(b),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()}).data.map(parseRow).filter(Boolean);
   const fill=(s,l)=>l.forEach(([v,t])=>$(s).add(new Option(t,v)));
   fill('#yr',[...new Set(all.map(r=>r.y))].sort().map(y=>[y,y]));
