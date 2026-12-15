@@ -66,6 +66,7 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF}
     <label>Incident type<select id="typ"><option value="">All</option></select></label>
   </div>
   <button id="export" type="button" disabled>Export Excel</button>
+  <button id="exportPpt" type="button" disabled>Export PPT</button>
   <p class="sub" id="sub">Loading data…</p>
 </div>
 <nav id="nav">
@@ -187,6 +188,8 @@ fetch(DATA_URL).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{
   $('#mk').onchange=route;
   $('#export').disabled=false;
   $('#export').onclick=exportExcel;
+  $('#exportPpt').disabled=false;
+  $('#exportPpt').onclick=exportPresentation;
   window.addEventListener('hashchange',route);apply();
 }).catch(()=>{$('#err').hidden=false;$('#sub').textContent=''});
 
@@ -270,21 +273,30 @@ function yearly(){
   mk('yKill','bar',ys.map(String),[bar(ys.map(y=>sum(cur.filter(r=>r.y===y),r=>r.kill)),col)]);
   mk('yInj','bar',ys.map(String),[bar(ys.map(y=>sum(cur.filter(r=>r.y===y),r=>r.inj)),col)]);
 }
+function loadBoundaries(){
+  if(!boundaryPromise)boundaryPromise=fetch(BOUNDARY_URL).then(r=>{
+    if(!r.ok)throw new Error('Boundary request failed with status '+r.status);
+    return r.json();
+  }).then(data=>{
+    if(!Array.isArray(data.features)||!data.features.length)throw new Error('No district boundaries were found.');
+    return data.features;
+  }).catch(error=>{boundaryPromise=null;throw error});
+  return boundaryPromise;
+}
+function heatScale(max){
+  const colors=['#fff2cc','#fdbb84','#fc8d59','#e34a33','#99000d'];
+  const classCount=max?Math.min(colors.length,max):0;
+  const breaks=classCount?Array.from({length:classCount},(_,i)=>Math.ceil(max*(i+1)/classCount)):[];
+  const fillFor=value=>value===0?'#e8edf2':colors[Math.min(breaks.findIndex(n=>value<=n),colors.length-1)];
+  return{colors,breaks,fillFor};
+}
 function drawMaps(){
   maps.forEach(m=>m.remove());maps=[];
   const P=periods($('#mk').value);
   $('#mapGrid').innerHTML=P.keys.map((k,i)=>`<div class="panel"><h2>${esc(P.title[i])}</h2><div class="map" id="mp${i}"></div></div>`).join('');
   const render=++mapRender,status=$('#mapStatus');
   status.textContent='Loading Khyber Pakhtunkhwa district boundaries…';
-  if(!boundaryPromise)boundaryPromise=fetch(BOUNDARY_URL).then(r=>{
-    if(!r.ok)throw new Error('Boundary request failed with status '+r.status);
-    return r.json();
-  }).then(data=>{
-    const features=data.features;
-    if(!features.length)throw new Error('No Khyber Pakhtunkhwa district boundaries were found.');
-    return features;
-  }).catch(error=>{boundaryPromise=null;throw error});
-  boundaryPromise.then(features=>{
+  loadBoundaries().then(features=>{
     if(render!==mapRender)return;
     const data=P.keys.map(k=>{
       const m=new Map();
@@ -292,10 +304,7 @@ function drawMaps(){
       return m;
     });
     const max=Math.max(0,...data.flatMap(m=>[...m.values()]));
-    const colors=['#fff2cc','#fdbb84','#fc8d59','#e34a33','#99000d'];
-    const classCount=max?Math.min(colors.length,max):0;
-    const breaks=classCount?Array.from({length:classCount},(_,i)=>Math.ceil(max*(i+1)/classCount)):[];
-    const fillFor=value=>value===0?'#e8edf2':colors[Math.min(breaks.findIndex(n=>value<=n),colors.length-1)];
+    const{colors,breaks,fillFor}=heatScale(max);
     data.forEach((counts,i)=>{
       const mp=L.map('mp'+i,{scrollWheelZoom:false,zoomControl:true});
       const featuresLayer=L.geoJSON({type:'FeatureCollection',features},{
@@ -406,6 +415,202 @@ function exportExcel(){
     route();
   }finally{
     button.disabled=false;
+  }
+}
+let pptxLoadPromise;
+function loadPptxGenerator(){
+  if(window.PptxGenJS)return Promise.resolve(window.PptxGenJS);
+  if(!pptxLoadPromise)pptxLoadPromise=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
+    script.onload=()=>window.PptxGenJS?resolve(window.PptxGenJS):reject(new Error('PowerPoint library did not initialize.'));
+    script.onerror=()=>reject(new Error('Could not load the PowerPoint library. Check your internet connection.'));
+    document.head.appendChild(script);
+  }).catch(error=>{pptxLoadPromise=null;throw error});
+  return pptxLoadPromise;
+}
+function addSlideTitle(slide,title,pageNumber){
+  slide.background={color:'F3F3F3'};
+  slide.addText(title,{x:.45,y:.2,w:12.4,h:.42,fontFace:'Arial',fontSize:20,bold:true,color:'0A1450',margin:0});
+  slide.addText('KP Security Incidents Dashboard  |  '+fmt(cur.length)+' incidents  |  '+pageNumber,{
+    x:.45,y:7.18,w:12.4,h:.18,fontFace:'Arial',fontSize:8,color:'666666',margin:0
+  });
+}
+function addImageContain(slide,data,x,y,w,h,aspect){
+  let drawW=w,drawH=h;
+  if(aspect>w/h)drawH=w/aspect;
+  else drawW=h*aspect;
+  slide.addImage({data,x:x+(w-drawW)/2,y:y+(h-drawH)/2,w:drawW,h:drawH});
+}
+function makePresentationMapSvg(features,title,counts,scale){
+  const width=1400,height=700,left=45,top=25,mapWidth=1035,mapHeight=650,points=[];
+  const project=point=>{
+    const lat=Math.max(-85,Math.min(85,point[1]))*Math.PI/180;
+    return[point[0],Math.log(Math.tan(Math.PI/4+lat/2))];
+  };
+  const collect=(coordinates,out)=>{
+    if(typeof coordinates[0]==='number')out.push(project(coordinates));
+    else coordinates.forEach(part=>collect(part,out));
+  };
+  features.forEach(feature=>collect(feature.geometry.coordinates,points));
+  const xs=points.map(point=>point[0]),ys=points.map(point=>point[1]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const ratio=Math.min(mapWidth/(maxX-minX),mapHeight/(maxY-minY));
+  const offsetX=left+(mapWidth-(maxX-minX)*ratio)/2;
+  const offsetY=top+(mapHeight-(maxY-minY)*ratio)/2;
+  const position=point=>{
+    const p=project(point);
+    return[offsetX+(p[0]-minX)*ratio,offsetY+(maxY-p[1])*ratio];
+  };
+  let paths='',labels='';
+  features.forEach(feature=>{
+    const rings=feature.geometry.coordinates;
+    const path=rings.map(polygon=>polygon.map(ring=>{
+      const points=ring.map(position);
+      return'M'+points.map((point,i)=>(i?'L':'')+point[0].toFixed(1)+' '+point[1].toFixed(1)).join(' ')+'Z';
+    }).join(' ')).join(' ');
+    const district=feature.properties.district;
+    const value=district?counts.get(district)||0:0;
+    paths+=`<path d="${path}" fill="${scale.fillFor(value)}" stroke="#26364a" stroke-width="1.7" fill-rule="evenodd"><title>${esc(feature.properties.label)}: ${fmt(value)} incidents</title></path>`;
+    const districtPoints=[];
+    collect(feature.geometry.coordinates,districtPoints);
+    const px=districtPoints.map(point=>position(point)[0]),py=districtPoints.map(point=>position(point)[1]);
+    const x=(Math.min(...px)+Math.max(...px))/2,y=(Math.min(...py)+Math.max(...py))/2;
+    labels+=`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#172033" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(shortDistrictLabel(feature.properties.label))}</text>`;
+  });
+  let legend='<rect x="1120" y="445" width="245" height="210" rx="8" fill="#ffffff" stroke="#999"/><text x="1140" y="475" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#222">Incidents</text>';
+  const rows=[{label:'0',color:'#e8edf2'}];
+  scale.breaks.forEach((upper,i)=>{
+    const lower=i?scale.breaks[i-1]+1:1;
+    rows.push({label:lower+(upper>lower?'-'+upper:''),color:scale.colors[i]});
+  });
+  rows.forEach((row,i)=>{
+    const y=495+i*25;
+    legend+=`<rect x="1140" y="${y}" width="18" height="18" fill="${row.color}" stroke="#555"/><text x="1168" y="${y+14}" font-family="Arial,sans-serif" font-size="15" fill="#222">${row.label}</text>`;
+  });
+  return`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#fff"/>${paths}${labels}${legend}</svg>`;
+}
+function svgToPng(svg,width,height){
+  return new Promise((resolve,reject)=>{
+    const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
+    const image=new Image();
+    image.onload=()=>{
+      try{
+        const canvas=document.createElement('canvas');
+        canvas.width=width;canvas.height=height;
+        const context=canvas.getContext('2d');
+        if(!context)throw new Error('Could not create an image canvas for the maps.');
+        context.fillStyle='#ffffff';context.fillRect(0,0,width,height);context.drawImage(image,0,0,width,height);
+        resolve(canvas.toDataURL('image/png'));
+      }catch(error){reject(error)}
+      finally{URL.revokeObjectURL(url)}
+    };
+    image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Could not render a district map for the presentation.'))};
+    image.src=url;
+  });
+}
+async function exportPresentation(){
+  const button=$('#exportPpt'),originalText=button.textContent;
+  button.disabled=true;button.textContent='Preparing PPT…';
+  try{
+    const PptxGenJS=await loadPptxGenerator();
+    const pageNames=['summary','monthly','quarterly','half','yearly'];
+    document.querySelectorAll('.page').forEach(page=>page.classList.add('on'));
+    pageNames.forEach(name=>({summary,monthly,quarterly,half,yearly})[name]());
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    Object.values(charts).forEach(chart=>chart.resize());
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+
+    const pptx=new PptxGenJS();
+    pptx.layout='LAYOUT_WIDE';
+    pptx.author='KP Security Incidents Dashboard';
+    pptx.subject='Filtered KP security incidents dashboard presentation';
+    pptx.title='KP Security Incidents Dashboard';
+    pptx.theme={headFontFace:'Arial',bodyFontFace:'Arial',lang:'en-US'};
+
+    const filters=['yr','mo','dist','typ'].map(id=>$('#'+id).labels[0].textContent+': '+$('#'+id).selectedOptions[0].text).join('   |   ');
+    const cover=pptx.addSlide();
+    cover.background={color:'F3F3F3'};
+    cover.addText('KP Security Incidents',{x:.7,y:.65,w:12,h:.75,fontFace:'Arial',fontSize:30,bold:true,color:'0A1450',margin:0});
+    cover.addText('Dashboard presentation  |  '+new Date().toLocaleDateString('en-US'),{
+      x:.72,y:1.45,w:12,h:.35,fontFace:'Arial',fontSize:15,color:'555555',margin:0
+    });
+    cover.addText(filters,{x:.72,y:2.05,w:12,h:.55,fontFace:'Arial',fontSize:11,color:'444444',breakLine:false,margin:0});
+    const metrics=[
+      ['Incidents',cur.length],['Killed',sum(cur,r=>r.kill)],['Injured',sum(cur,r=>r.inj)],
+      ['Terrorists arrested',sum(cur,r=>r.arr)],['People abducted',sum(cur,r=>r.abd)]
+    ];
+    metrics.forEach(([label,value],i)=>{
+      const x=.55+i*2.48;
+      cover.addShape('rect',{x,y:3.1,w:2.3,h:1.35,rectRadius:.08,fill:{color:'FFFFFF'},line:{color:'D5DCE8',width:1}});
+      cover.addText(fmt(value),{x:x+.12,y:3.32,w:2.06,h:.48,fontFace:'Arial',fontSize:24,color:'0A1450',align:'center',margin:0});
+      cover.addText(label,{x:x+.1,y:3.9,w:2.1,h:.28,fontFace:'Arial',fontSize:10,color:'555555',align:'center',margin:0});
+    });
+    cover.addText('Killed and injured totals include terrorists. Source: dashboard incident data.',{
+      x:.72,y:6.7,w:12,h:.25,fontFace:'Arial',fontSize:9,color:'666666',margin:0
+    });
+
+    const sections=[
+      {title:'Provincial Summary',ids:['sMonth','sType','sDist']},
+      {title:'Monthly Comparison',ids:['mLine','mKI','mYr','mClaim']},
+      {title:'Quarterly Incidents',ids:['qBar','qDist','qType']},
+      {title:'Half Year Incidents',ids:['hBar','hDist','hType','hKill','hInj']},
+      {title:'Yearly Incidents',ids:['yBar','yDist','yType','yKill','yInj']}
+    ];
+    let pageNumber=2;
+    sections.forEach(section=>{
+      for(let start=0;start<section.ids.length;start+=4){
+        const ids=section.ids.slice(start,start+4);
+        const slide=pptx.addSlide();
+        addSlideTitle(slide,section.title+(start?' - Continued':''),pageNumber++);
+        ids.forEach((id,index)=>{
+          const chart=charts[id];
+          if(!chart)throw new Error('Chart not ready for presentation: '+id);
+          const title=chart.canvas.closest('.panel').querySelector('h2').textContent;
+          const column=index%2,row=Math.floor(index/2);
+          const cellX=.4+column*6.37,cellY=.92+row*3.1,cellW=6.1,cellH=2.9;
+          slide.addText(title,{x:cellX,y:cellY,w:cellW,h:.24,fontFace:'Arial',fontSize:11,bold:true,color:'0A1450',margin:0});
+          addImageContain(slide,chart.canvas.toDataURL('image/png'),cellX,cellY+.26,cellW,cellH-.26,chart.canvas.width/chart.canvas.height);
+        });
+      }
+    });
+
+    const tableRows=[...$('#mTab').querySelectorAll('tr')].map(row=>[...row.cells].map(cell=>cell.textContent.trim()));
+    if(tableRows.length){
+      const slide=pptx.addSlide();
+      addSlideTitle(slide,'Month-wise Incident Details',pageNumber++);
+      const styledRows=tableRows.map((row,i)=>row.map(text=>({
+        text,options:{bold:i===0||i===tableRows.length-1,color:i===0?'FFFFFF':'222222',fill:{color:i===0?'0A1450':i%2?'FFFFFF':'F0F2F5'}}
+      })));
+      slide.addTable(styledRows,{
+        x:.38,y:1.05,w:12.55,rowH:.38,
+        fontFace:'Arial',fontSize:7,margin:.035,border:{type:'solid',color:'D7DDE6',pt:.4},valign:'mid'
+      });
+    }
+
+    const features=await loadBoundaries(),comparison=periods($('#mk').value);
+    const mapCounts=comparison.keys.map(key=>{
+      const counts=new Map();
+      cur.filter(record=>comparison.get(record)===key).forEach(record=>counts.set(record.dist,(counts.get(record.dist)||0)+1));
+      return counts;
+    });
+    const max=Math.max(0,...mapCounts.flatMap(counts=>[...counts.values()])),scale=heatScale(max);
+    for(let i=0;i<comparison.keys.length;i++){
+      const slide=pptx.addSlide();
+      addSlideTitle(slide,comparison.title[i]+' - District Incident Map',pageNumber++);
+      const svg=makePresentationMapSvg(features,comparison.title[i],mapCounts[i],scale);
+      const image=await svgToPng(svg,1400,700);
+      addImageContain(slide,image,.4,.82,12.5,6.2,2);
+    }
+
+    const filename='KP_Security_Incidents_'+new Date().toISOString().slice(0,10)+'.pptx';
+    await pptx.writeFile({fileName:filename});
+  }catch(error){
+    console.error('PowerPoint export failed:',error);
+    alert('PowerPoint export failed: '+error.message);
+  }finally{
+    route();
+    button.disabled=false;button.textContent=originalText;
   }
 }
 </script>
