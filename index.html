@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KP Security Incidents Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{--paper:#EEF1F4;--ink:#17222D;--mute:#5B6773;--line:#D3D9DF;--sf:#2F5D8C;--pol:#23857A;--civ:#D18B1F;--terr:#707B87;--red:#8E2B3C;--h0:#E3E8ED;--h1:#C2D2E3;--h2:#8FAFCF;--h3:#4F7DAC;--h4:#1F3F66}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Public Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,main{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding-top:28px}
+h1{font-size:28px;line-height:1.15;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
+.filters{position:sticky;top:0;z-index:5;background:var(--paper);border-top:2px solid var(--ink);border-bottom:1px solid var(--line);padding:10px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
+.filters label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:2px}
+select,input,button{font:inherit;font-size:14px;padding:6px 8px;border:1px solid #B9C2CB;border-radius:4px;background:#fff;color:var(--ink)}
+button{cursor:pointer;background:var(--ink);color:#fff;border-color:var(--ink)}
+button.ghost{background:#fff;color:var(--ink);border-color:#B9C2CB}
+:focus-visible{outline:3px solid #E0A526;outline-offset:1px}
+.ledger{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:22px 0;border-bottom:1px solid var(--line)}
+.ledger>div{padding:4px 18px 16px 0;margin-right:18px;border-right:1px solid var(--line)}
+.ledger>div:last-child{border-right:0}
+.ledger .n{font-size:34px;font-weight:700;line-height:1.1}
+.ledger .l{color:var(--mute);font-size:13px}
+.ledger .p{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;margin-top:4px}
+.ledger .p i{font-style:normal;display:inline-flex;align-items:center;gap:4px}
+.ledger .p i:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
+section{margin:0 0 34px}
+h2{font-size:17px;margin:0 0 4px;font-weight:600}
+.note{color:var(--mute);font-size:13px;margin:0 0 12px}
+.heat{background:#fff;border:1px solid var(--line);padding:16px;overflow-x:auto}
+.weeks{display:flex;gap:3px;min-width:max-content}
+.wk{display:flex;flex-direction:column;gap:3px}
+.ml{height:16px;font-size:11px;color:var(--mute);white-space:nowrap}
+.c{width:15px;height:15px;border-radius:2px;background:var(--h0);cursor:pointer}
+.c.x{visibility:hidden}
+.c[data-l="1"]{background:var(--h1)}.c[data-l="2"]{background:var(--h2)}.c[data-l="3"]{background:var(--h3)}.c[data-l="4"]{background:var(--h4)}
+.legend{display:flex;gap:4px;align-items:center;font-size:12px;color:var(--mute);margin-top:10px}
+.legend .c{cursor:default}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:30px 36px}
+.box{position:relative;height:340px}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);background:#fff}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#E4E9EE;font-weight:600;white-space:nowrap}
+td.nw{white-space:nowrap}
+td.det{min-width:340px}
+.pager{display:flex;gap:10px;align-items:center;margin:10px 0}
+#err{background:#FBE9E9;border:1px solid #D99;padding:12px;margin:16px 0}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.ledger>div{border-right:0}}
+.c{width:12px;height:12px}.wks{display:flex;gap:2px}.wk{gap:2px}.weeks{display:block}.yrow{display:flex;gap:8px;margin-bottom:8px}.yr{font-size:12px;color:var(--mute);width:30px;padding-top:18px}#map{height:340px;border:1px solid var(--line);z-index:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Khyber Pakhtunkhwa security incidents</h1>
+  <p class="sub" id="sub">Loading data…</p>
+</header>
+<main>
+<div id="err" hidden>Could not read <b>data.csv</b>. Put it in the same folder as index.html and open the page through GitHub Pages (browsers block local files opened by double-click).</div>
+
+<div class="filters" role="search">
+  <label>Year<select id="yr"><option value="">All years</option></select></label>
+  <label>From<input type="date" id="f"></label>
+  <label>To<input type="date" id="t"></label>
+  <label>District<select id="dist"><option value="">All districts</option></select></label>
+  <label>Incident type<select id="typ"><option value="">All types</option></select></label>
+  <label>Claimed by<select id="grp"><option value="">All</option></select></label>
+  <label>Search details<input type="search" id="q" placeholder="e.g. school, quadcopter"></label>
+  <button class="ghost" id="reset">Reset filters</button>
+</div>
+
+<div class="ledger" id="ledger"></div>
+
+<section>
+  <h2>Incidents by day</h2>
+  <p class="note">Darker means more incidents that day. Click a day to filter everything to it.</p>
+  <div class="heat"><div class="weeks" id="weeks"></div>
+  <div class="legend">Fewer <span class="c" data-l="0"></span><span class="c" data-l="1"></span><span class="c" data-l="2"></span><span class="c" data-l="3"></span><span class="c" data-l="4"></span> More</div></div>
+</section>
+
+<div class="grid">
+  <section><h2>People killed each month</h2><p class="note">Security forces, police and civilians. Terrorists killed are shown separately above.</p><div class="box"><canvas id="cMonth"></canvas></div></section>
+  <section><h2>Where it happened</h2><p class="note">Bubble size follows the measure chosen under By district. Click a bubble to filter.</p><div id="map"></div></section>
+  <section><h2>By district</h2>
+    <p class="note"><label>Measure <select id="metric">
+      <option value="inc">Incidents</option><option value="kill">Killed (SFs, police, civilians)</option><option value="inj">Injured</option><option value="terr">Terrorists killed</option><option value="abd">Abductions</option><option value="arr">Terrorists arrested</option></select></label> Click a bar to filter by that district.</p>
+    <div class="box"><canvas id="cDist"></canvas></div></section>
+  <section><h2>Incident types</h2><div class="box"><canvas id="cType"></canvas></div></section>
+  <section><h2>Claimed by</h2><p class="note" id="claimNote"></p><div class="box"><canvas id="cClaim"></canvas></div></section>
+</div>
+
+<section>
+  <h2>Incident log</h2>
+  <div class="pager"><button class="ghost" id="prev">Previous</button><span id="pg"></span><button class="ghost" id="next">Next</button><button id="dl">Download filtered data (CSV)</button></div>
+  <div class="tablewrap"><table><thead><tr><th>Date</th><th>District</th><th>Type</th><th>Area</th><th>Details</th><th>Killed</th><th>Injured</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s), MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num=v=>{v=parseFloat(v);return isNaN(v)?0:v};
+const fmt=v=>Math.round(v).toLocaleString('en-US');
+const COL={sf:'#2F5D8C',pol:'#23857A',civ:'#D18B1F',terr:'#707B87'};
+const DMAP={dikhan:'DI Khan','wazir-n':'North Waziristan','wazir-slower':'South Waziristan Lower','wazir-supper':'South Waziristan Upper',lakkimrwt:'Lakki Marwat',dirlower:'Dir Lower',dirupper:'Dir Upper',chitrallower:'Chitral Lower',chitralupper:'Chitral Upper',abotabad:'Abbottabad',charsada:'Charsadda',nw:'North Waziristan',swupper:'South Waziristan Upper',swlower:'South Waziristan Lower'};
+const LL={};
+const TMAP={'armed atttack':'Armed Attack','armed attack/ abduction':'Armed Attack','quad copter attack':'Quadcopter Attack','ied detonated':'IED Detonation','ibo':'IBO','assasination':'Assassination','asassination':'Assassination','assessination':'Assassination','standoff attack':'Stand Off Attack','staff off attack':'Stand Off Attack','abduction/seizure':'Abduction','abduction/hostage':'Abduction','counter terrorism operation':'Police/Military Operation','abduction attempt':'Abduction','attempted abduction':'Abduction','police operation':'Police/Military Operation','military operation':'Police/Military Operation','police/military operation':'Police/Military Operation'};
+let all=[],cur=[],charts={},page=0,minD,maxD;
+Chart.defaults.font.family='"Public Sans",system-ui,sans-serif';Chart.defaults.color='#5B6773';
+
+function pDate(s){
+  const m=String(s||'').trim().match(/^(\d{1,2})(?:-\d{1,2})?[- ]([A-Za-z]{3})[a-z]*[- ](\d{2,4})$/);
+  if(!m)return null;const mi=MN.findIndex(x=>x.toLowerCase()===m[2].toLowerCase());if(mi<0)return null;
+  const y=+m[3]<100?2000+ +m[3]:+m[3];return y+'-'+String(mi+1).padStart(2,'0')+'-'+m[1].padStart(2,'0');
+}
+function niceDist(v){
+  v=String(v||'').trim().replace(/\s+/g,' ');if(!v)return 'Not stated';
+  const k=v.toLowerCase().replace(/\s/g,'');return DMAP[k]||v.toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+}
+function niceType(v){
+  v=String(v||'').trim().replace(/\s+/g,' ');if(!v)return 'Not stated';
+  return TMAP[v.toLowerCase()]||v;
+}
+function grp(v){
+  v=String(v||'').trim();if(!v)return 'Unclaimed';
+  const u=v.toUpperCase();
+  return /^TTP/.test(u)?'TTP':/^ISKP/.test(u)?'ISKP':/^IMP/.test(u)?'IMP':/HGB|HAFIZ GUL/.test(u)?'HGB group':/^LI$/.test(u)?'LI':'Other groups';
+}
+const ABD=['SF (abduction)','Police (Abduction)','Health Worker (civs, abduction)','Govt Employee (civs, abduction)','Peace Committee (civs, abduction)','Security Guards (civs, abduction)','Labour (civs, abduction)','Other (civs, abduction)','Other (abduction)','Private Company Emplyees'];
+function parseRow(o){
+  const d=pDate(o['Date']);if(!d)return null;
+  const r={d,ym:d.slice(0,7),dist:niceDist(o['District']),type:niceType(o['Type of Incident']),area:(o['Area Location']||'').trim(),txt:(o['Incident Details']||'').trim(),
+    ks:num(o['SFs (killed_Casualties)']),kp:num(o['Police (killed_Casualties)']),kc:num(o['Civs (killed_Casualties)']),kt:num(o['Terrorists (killed_Casualties)']),
+    is:num(o['SFs (injured_Casualties)']),ip:num(o['Police (injured_Casualties)']),ic:num(o['Civs (injured_Casualties)']),
+    arr:num(o['Terrorists Arrested']),abd:num(o['Total'])||ABD.reduce((s,k)=>s+num(o[k]),0),grp:grp(o['Claimed By'])};
+  r.kill=r.ks+r.kp+r.kc;r.inj=r.is+r.ip+r.ic;
+  const ll=String(o['Lat Long for Map']||'').split(',').map(parseFloat);if(!LL[r.dist]&&ll.length===2&&!isNaN(ll[0])&&!isNaN(ll[1]))LL[r.dist]=ll;
+  return r;
+}
+function decode(b){try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('windows-1252').decode(b)}}
+
+fetch('data.csv').then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{
+  const rows=Papa.parse(decode(b),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()}).data;
+  all=rows.map(parseRow).filter(Boolean);
+  minD=all.reduce((a,r)=>r.d<a?r.d:a,'9999');maxD=all.reduce((a,r)=>r.d>a?r.d:a,'0000');
+  fill('#yr',[...new Set(all.map(r=>r.d.slice(0,4)))].sort());
+  $('#yr').onchange=()=>{const y=$('#yr').value;$('#f').value=y?y+'-01-01':minD;$('#t').value=y?y+'-12-31':maxD;page=0;apply()};
+  fill('#dist',[...new Set(all.map(r=>r.dist))].sort());
+  fill('#typ',[...new Set(all.map(r=>r.type))].sort());
+  fill('#grp',['TTP','HGB group','ISKP','IMP','LI','Other groups','Unclaimed']);
+  resetF();
+  ['f','t','dist','typ','grp','q'].forEach(i=>$('#'+i).addEventListener('input',()=>{page=0;apply()}));
+  $('#metric').onchange=()=>{drawDist();drawMap()};$('#reset').onclick=()=>{resetF();page=0;apply()};
+  $('#prev').onclick=()=>{page=Math.max(0,page-1);drawTable()};$('#next').onclick=()=>{page++;drawTable()};
+  $('#dl').onclick=download;apply();
+}).catch(()=>{$('#err').hidden=false;$('#sub').textContent=''});
+
+function fill(sel,list){list.forEach(v=>$(sel).add(new Option(v,v)))}
+function resetF(){$('#f').value=minD;$('#t').value=maxD;['yr','dist','typ','grp','q'].forEach(i=>$('#'+i).value='')}
+function apply(){
+  const f=$('#f').value||minD,t=$('#t').value||maxD,D=$('#dist').value,Y=$('#typ').value,G=$('#grp').value,q=$('#q').value.trim().toLowerCase();
+  cur=all.filter(r=>r.d>=f&&r.d<=t&&(!D||r.dist===D)&&(!Y||r.type===Y)&&(!G||r.grp===G)&&(!q||(r.txt+' '+r.area).toLowerCase().includes(q)));
+  const dt=s=>{const[y,m,d]=s.split('-');return +d+' '+MN[m-1]+' '+y};
+  $('#sub').textContent=fmt(cur.length)+' of '+fmt(all.length)+' incidents shown, '+dt(f)+' to '+dt(t)+'. Source: data.csv.';
+  drawLedger();drawHeat();drawMonth();drawDist();drawMap();drawType();drawClaim();page=Math.min(page,Math.max(0,Math.ceil(cur.length/40)-1));drawTable();
+}
+const sum=k=>cur.reduce((s,r)=>s+r[k],0);
+function drawLedger(){
+  const p=(c,l,v)=>`<i style="--c:${c}">${l} ${fmt(v)}</i>`;
+  $('#ledger').innerHTML=
+   `<div><div class="n">${fmt(cur.length)}</div><div class="l">Incidents</div></div>
+    <div><div class="n">${fmt(sum('kill'))}</div><div class="l">Killed</div><div class="p">${p(COL.sf,'SFs',sum('ks'))}${p(COL.pol,'Police',sum('kp'))}${p(COL.civ,'Civilians',sum('kc'))}</div></div>
+    <div><div class="n">${fmt(sum('inj'))}</div><div class="l">Injured</div><div class="p">${p(COL.sf,'SFs',sum('is'))}${p(COL.pol,'Police',sum('ip'))}${p(COL.civ,'Civilians',sum('ic'))}</div></div>
+    <div><div class="n">${fmt(sum('kt'))}</div><div class="l">Terrorists killed</div></div>
+    <div><div class="n">${fmt(sum('arr'))}</div><div class="l">Terrorists arrested</div></div>
+    <div><div class="n">${fmt(sum('abd'))}</div><div class="l">People abducted</div></div>`;
+}
+function drawHeat(){
+  const by={};cur.forEach(r=>{(by[r.d]=by[r.d]||{n:0,k:0}).n++;by[r.d].k+=r.kill});
+  const mx=Math.max(1,...Object.values(by).map(v=>v.n));let out='';
+  [...new Set(all.map(r=>r.d.slice(0,4)))].sort().forEach(y=>{
+    const s=new Date(y+'-01-01T00:00:00Z'),e=new Date(y+'-12-31T00:00:00Z');
+    s.setUTCDate(s.getUTCDate()-(s.getUTCDay()+6)%7);let h='';
+    for(let w=new Date(s);w<=e;w.setUTCDate(w.getUTCDate()+7)){
+      let col='',lab='';
+      for(let i=0;i<7;i++){
+        const d=new Date(w);d.setUTCDate(d.getUTCDate()+i);const k=d.toISOString().slice(0,10);
+        if(d.getUTCDate()<=7&&i===0||d.getUTCDate()===1)lab=lab||MN[d.getUTCMonth()];
+        if(k.slice(0,4)!==y||k<minD||k>maxD){col+='<div class="c x"></div>';continue}
+        const v=by[k],l=v?Math.min(4,Math.ceil(v.n/mx*4)):0;
+        col+=`<div class="c" data-l="${l}" data-d="${k}" title="${k}: ${v?v.n:0} incidents, ${v?v.k:0} killed" tabindex="0"></div>`;
+      }
+      h+=`<div class="wk"><div class="ml">${lab}</div>${col}</div>`;
+    }
+    out+=`<div class="yrow"><div class="yr">${y}</div><div class="wks">${h}</div></div>`;
+  });
+  $('#weeks').innerHTML=out;
+  $('#weeks').querySelectorAll('.c[data-d]').forEach(c=>{const go=()=>{$('#f').value=$('#t').value=c.dataset.d;page=0;apply()};c.onclick=go;c.onkeydown=e=>{if(e.key==='Enter')go()}});
+}
+function mk(id,cfg){charts[id]&&charts[id].destroy();charts[id]=new Chart($('#'+id),cfg)}
+function drawMonth(){
+  const ms=[...new Set(all.map(r=>r.ym))].sort();
+  const g=k=>ms.map(m=>cur.filter(r=>r.ym===m).reduce((s,r)=>s+r[k],0));
+  mk('cMonth',{type:'bar',data:{labels:ms.map(m=>MN[+m.slice(5)-1]+' '+m.slice(2,4)),datasets:[
+    {label:'Security forces',data:g('ks'),backgroundColor:COL.sf},{label:'Police',data:g('kp'),backgroundColor:COL.pol},{label:'Civilians',data:g('kc'),backgroundColor:COL.civ}]},
+    options:{maintainAspectRatio:false,scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,beginAtZero:true}},plugins:{legend:{position:'bottom'}}}});
+}
+function group(key,val){const m={};cur.forEach(r=>{m[r[key]]=(m[r[key]]||0)+val(r)});return Object.entries(m).sort((a,b)=>b[1]-a[1])}
+function hbar(id,list,color,click){
+  mk(id,{type:'bar',data:{labels:list.map(x=>x[0]),datasets:[{data:list.map(x=>x[1]),backgroundColor:color}]},
+    options:{indexAxis:'y',maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{grid:{display:false}},x:{beginAtZero:true}},
+      onClick:click?(e,a)=>{if(a.length)click(list[a[0].index][0])}:undefined}});
+}
+const M={inc:()=>1,kill:r=>r.kill,inj:r=>r.inj,terr:r=>r.kt,abd:r=>r.abd,arr:r=>r.arr};
+function drawDist(){hbar('cDist',group('dist',M[$('#metric').value]).filter(x=>x[1]>0).slice(0,14),'#2F5D8C',d=>{$('#dist').value=d;page=0;apply()})}
+let map,layer;
+function drawMap(){
+  if(!window.L)return;
+  if(!map){map=L.map('map').setView([33.1,71.0],7);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:12,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);layer=L.layerGroup().addTo(map)}
+  layer.clearLayers();
+  const l=group('dist',M[$('#metric').value]).filter(x=>x[1]>0&&LL[x[0]]),mx=l.length?l[0][1]:1;
+  l.forEach(([d,v])=>L.circleMarker(LL[d],{radius:5+Math.sqrt(v/mx)*26,color:'#1F3F66',weight:1,fillColor:'#2F5D8C',fillOpacity:.55}).bindTooltip(d+': '+fmt(v)).on('click',()=>{$('#dist').value=d;page=0;apply()}).addTo(layer));
+}
+function drawType(){
+  const l=group('type',()=>1),top=l.slice(0,9),rest=l.slice(9).reduce((s,x)=>s+x[1],0);
+  if(rest)top.push(['Other types',rest]);hbar('cType',top,'#23857A',t=>{if(t!=='Other types'){$('#typ').value=t;page=0;apply()}});
+}
+function drawClaim(){
+  const l=group('grp',()=>1),un=(l.find(x=>x[0]==='Unclaimed')||[0,0])[1];
+  $('#claimNote').textContent=fmt(un)+' incidents have no claim recorded and are left out of the chart.';
+  hbar('cClaim',l.filter(x=>x[0]!=='Unclaimed'),'#707B87',g=>{$('#grp').value=g;page=0;apply()});
+}
+function drawTable(){
+  const s=[...cur].sort((a,b)=>b.d<a.d?-1:b.d>a.d?1:0),n=Math.max(1,Math.ceil(s.length/40));
+  $('#rows').innerHTML=s.slice(page*40,page*40+40).map(r=>`<tr><td class="nw">${r.d}</td><td>${esc(r.dist)}</td><td>${esc(r.type)}</td><td>${esc(r.area)}</td><td class="det">${esc(r.txt)}</td><td>${r.kill||''}</td><td>${r.inj||''}</td></tr>`).join('')||'<tr><td colspan="7">No incidents match these filters. Reset filters to start again.</td></tr>';
+  $('#pg').textContent='Page '+(page+1)+' of '+n;$('#prev').disabled=page===0;$('#next').disabled=page>=n-1;
+}
+function download(){
+  const csv=Papa.unparse(cur.map(r=>({Date:r.d,District:r.dist,Type:r.type,Area:r.area,Details:r.txt,'Killed SFs':r.ks,'Killed Police':r.kp,'Killed Civilians':r.kc,'Killed Terrorists':r.kt,'Injured SFs':r.is,'Injured Police':r.ip,'Injured Civilians':r.ic,'Terrorists Arrested':r.arr,Abducted:r.abd,'Claimed By':r.grp})));
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));a.download='security_incidents_filtered.csv';a.click();
+}
+</script>
+</body>
+</html>
