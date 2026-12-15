@@ -37,7 +37,13 @@ main{padding:16px 20px;max-width:1440px;margin:0 auto}
 .panel{background:#fff;box-shadow:2px 3px 6px #0003;min-width:0}
 .panel h2{margin:0;background:var(--navy);color:#fff;font-size:15px;padding:4px 10px;font-weight:600}
 .box{height:330px;padding:8px;position:relative}
-.map{height:380px;z-index:0}
+.map{height:420px;z-index:0}
+.map-status{margin:0 0 10px;color:#555;font-size:12px}
+.map-legend{background:#fff;padding:8px 10px;border:1px solid #999;border-radius:3px;box-shadow:0 1px 5px #0003;line-height:1.45}
+.map-legend strong{display:block;margin-bottom:4px}
+.map-legend i{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;border:1px solid #555}
+.district-label-icon{background:transparent;border:0}
+.district-label{position:absolute;transform:translate(-50%,-50%);padding:1px 2px;border-radius:2px;background:#fffC;color:#172033;font-size:7px;font-weight:700;line-height:1.1;white-space:nowrap;text-shadow:0 1px #fff}
 .tw{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:6px 10px;text-align:right;white-space:nowrap}
@@ -122,6 +128,7 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF}
 
 <div class="page" id="p-maps">
   <div class="ctl"><label>Compare by<select id="mk"><option value="q">Quarter</option><option value="h">Half year</option><option value="y">Year</option></select></label></div>
+  <p class="map-status" id="mapStatus" role="status"></p>
   <div class="row" id="mapGrid"></div>
 </div>
 </main>
@@ -137,10 +144,13 @@ const num=v=>{v=parseFloat(v);return isNaN(v)?0:v};
 const fmt=v=>Math.round(v).toLocaleString('en-US');
 const YC={2024:'#118DFF',2025:'#12239E',2026:'#E66C37'},QC=['#118DFF','#12239E','#E66C37','#6B007B'],HC=['#118DFF','#12239E'];
 const yc=y=>YC[y]||'#6B007B';
+const BOUNDARY_URL='kp-district-boundaries.geojson';
+const SHORT_DISTRICT_LABELS={'Abbottabad':'Abbot.','Chitral Lower':'Chitral L','Chitral Upper':'Chitral U','Dir Lower':'Dir L','Dir Upper':'Dir U','Kohistan Lower':'Kohistan L','Kohistan Upper':'Kohistan U','Kolai Palas':'K. Palas','Lakki Marwat':'Lakki M.','North Waziristan':'N. Wazir','South Waziristan Lower':'SW Lower','South Waziristan Upper':'SW Upper'};
+const shortDistrictLabel=name=>SHORT_DISTRICT_LABELS[name]||name;
 const DMAP={dikhan:'DI Khan','wazir-n':'North Waziristan','wazir-slower':'South Waziristan Lower','wazir-supper':'South Waziristan Upper',lakkimrwt:'Lakki Marwat',dirlower:'Dir Lower',dirupper:'Dir Upper',chitrallower:'Chitral Lower',chitralupper:'Chitral Upper',abotabad:'Abbottabad',charsada:'Charsadda',bajour:'Bajaur'};
 const TMAP={'armed atttack':'Armed Attack','armed attack/ abduction':'Armed Attack','quad copter attack':'Quadcopter Attack','ied detonated':'IED Detonation','ibo':'IBO','assasination':'Assassination','asassination':'Assassination','assessination':'Assassination','standoff attack':'Stand Off Attack','staff off attack':'Stand Off Attack','abduction/seizure':'Abduction','abduction/hostage':'Abduction','abduction attempt':'Abduction','attempted abduction':'Abduction','counter terrorism operation':'Police/Military Operation','police operation':'Police/Military Operation','military operation':'Police/Military Operation','police/military operation':'Police/Military Operation'};
 const LL={},ABD=['SF (abduction)','Police (Abduction)','Health Worker (civs, abduction)','Govt Employee (civs, abduction)','Peace Committee (civs, abduction)','Security Guards (civs, abduction)','Labour (civs, abduction)','Other (civs, abduction)','Other (abduction)','Private Company Emplyees'];
-let all=[],cur=[],charts={},maps=[];
+let all=[],cur=[],charts={},maps=[],boundaryPromise,mapRender=0;
 Chart.register(ChartDataLabels);Chart.defaults.font.family='"Segoe UI",system-ui,sans-serif';Chart.defaults.color='#444';
 
 function pDate(s){
@@ -264,13 +274,70 @@ function drawMaps(){
   maps.forEach(m=>m.remove());maps=[];
   const P=periods($('#mk').value);
   $('#mapGrid').innerHTML=P.keys.map((k,i)=>`<div class="panel"><h2>${esc(P.title[i])}</h2><div class="map" id="mp${i}"></div></div>`).join('');
-  const data=P.keys.map(k=>{const m={};cur.filter(r=>P.get(r)===k).forEach(r=>m[r.dist]=(m[r.dist]||0)+1);return m});
-  const mx=Math.max(1,...data.flatMap(m=>Object.values(m)));
-  data.forEach((m,i)=>{
-    const mp=L.map('mp'+i,{scrollWheelZoom:false}).setView([33.1,71.0],6);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:12,attribution:'&copy; OpenStreetMap contributors'}).addTo(mp);
-    Object.entries(m).forEach(([d,v])=>LL[d]&&L.circleMarker(LL[d],{radius:4+Math.sqrt(v/mx)*24,color:'#8E1B2E',weight:1,fillColor:'#D9485F',fillOpacity:.6}).bindTooltip(d+': '+v+' incidents').addTo(mp));
-    maps.push(mp);
+  const render=++mapRender,status=$('#mapStatus');
+  status.textContent='Loading Khyber Pakhtunkhwa district boundaries…';
+  if(!boundaryPromise)boundaryPromise=fetch(BOUNDARY_URL).then(r=>{
+    if(!r.ok)throw new Error('Boundary request failed with status '+r.status);
+    return r.json();
+  }).then(data=>{
+    const features=data.features;
+    if(!features.length)throw new Error('No Khyber Pakhtunkhwa district boundaries were found.');
+    return features;
+  }).catch(error=>{boundaryPromise=null;throw error});
+  boundaryPromise.then(features=>{
+    if(render!==mapRender)return;
+    const data=P.keys.map(k=>{
+      const m=new Map();
+      cur.filter(r=>P.get(r)===k).forEach(r=>m.set(r.dist,(m.get(r.dist)||0)+1));
+      return m;
+    });
+    const max=Math.max(0,...data.flatMap(m=>[...m.values()]));
+    const colors=['#fff2cc','#fdbb84','#fc8d59','#e34a33','#99000d'];
+    const classCount=max?Math.min(colors.length,max):0;
+    const breaks=classCount?Array.from({length:classCount},(_,i)=>Math.ceil(max*(i+1)/classCount)):[];
+    const fillFor=value=>value===0?'#e8edf2':colors[Math.min(breaks.findIndex(n=>value<=n),colors.length-1)];
+    data.forEach((counts,i)=>{
+      const mp=L.map('mp'+i,{scrollWheelZoom:false,zoomControl:true});
+      const featuresLayer=L.geoJSON({type:'FeatureCollection',features},{
+        style:f=>{
+          const d=f.properties;
+          const value=d.district?counts.get(d.district)||0:0;
+          return{color:'#26364a',weight:1.5,opacity:.9,fillColor:fillFor(value),fillOpacity:.82};
+        },
+        onEachFeature:(f,layer)=>{
+          const {label,district}=f.properties;
+          const value=district?counts.get(district)||0:0;
+          layer.bindTooltip(`${esc(label)}: ${fmt(value)} incidents`,{sticky:true});
+          L.marker(layer.getBounds().getCenter(),{
+            icon:L.divIcon({className:'district-label-icon',html:`<span class="district-label">${esc(shortDistrictLabel(label))}</span>`,iconSize:[1,1],iconAnchor:[0,0]}),
+            interactive:false,keyboard:false,zIndexOffset:1000
+          }).addTo(mp);
+        }
+      }).addTo(mp);
+      mp.fitBounds(featuresLayer.getBounds(),{padding:[12,12]});
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        maxZoom:12,attribution:'&copy; OpenStreetMap contributors | District boundaries: supplied KP 2026 shapefile'
+      }).addTo(mp);
+      const legend=L.control({position:'bottomright'});
+      legend.onAdd=()=>{
+        const div=L.DomUtil.create('div','map-legend');
+        let rows='<strong>Incidents</strong><div><i style="background:#e8edf2"></i>0</div>';
+        breaks.forEach((upper,j)=>{
+          const lower=j?breaks[j-1]+1:1;
+          rows+=`<div><i style="background:${colors[j]}"></i>${lower}${upper>lower?'–'+upper:''}</div>`;
+        });
+        div.innerHTML=rows;
+        L.DomEvent.disableClickPropagation(div);
+        return div;
+      };
+      legend.addTo(mp);
+      maps.push(mp);
+    });
+    status.textContent='District boundaries from the supplied KP 2026 shapefile, including separate Upper/Lower Chitral, South Waziristan, and Kohistan boundaries.';
+  }).catch(error=>{
+    if(render!==mapRender)return;
+    console.error('Could not load district boundaries:',error);
+    status.textContent='District boundaries could not be loaded. Check your internet connection and reload the Maps tab.';
   });
 }
 function exportExcel(){
