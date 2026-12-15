@@ -15,6 +15,9 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--text)}
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"heading actions" "filters filters";align-items:center;gap:14px 24px;padding:18px clamp(16px,3vw,40px);background:#fff;border-bottom:1px solid var(--line)}
+body.summary-route .top{grid-template-areas:"hero hero" "filters actions"}
+body.summary-route .top-heading{display:none}
+body.summary-route .home-hero{display:grid}
 .top-heading{grid-area:heading}
 .top-kicker{display:block;margin-bottom:2px;color:var(--teal);font-size:10px;font-weight:800;letter-spacing:.12em}
 h1{margin:0;font-size:clamp(22px,2.4vw,30px);line-height:1.2;color:var(--navy);font-weight:750}
@@ -33,7 +36,7 @@ nav a.on{color:var(--navy);border-bottom-color:var(--teal)}
 :focus-visible{outline:3px solid #E0A526;outline-offset:2px}
 main{padding:22px clamp(16px,3vw,40px);max-width:1520px;margin:0 auto}
 .page{display:none}.page.on{display:block}
-.home-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(270px,.85fr);align-items:center;gap:24px;min-height:278px;margin-bottom:20px;padding:clamp(22px,3vw,36px);overflow:hidden;position:relative;border-radius:16px;background:linear-gradient(120deg,#102A56 0%,#145B65 100%);color:#fff;box-shadow:0 10px 28px #102a561f}
+.home-hero{display:none;grid-area:hero;grid-template-columns:minmax(0,1.15fr) minmax(270px,.85fr);align-items:start;gap:24px;min-height:278px;margin:0;padding:clamp(22px,3vw,36px);overflow:hidden;position:relative;border-radius:16px;background:linear-gradient(120deg,#102A56 0%,#145B65 100%);color:#fff;box-shadow:0 10px 28px #102a561f}
 .home-hero:before{content:"";position:absolute;width:380px;height:380px;right:-110px;top:-210px;border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 36px #ffffff0a,0 0 0 76px #ffffff08;pointer-events:none}
 .hero-copy,.hero-art{position:relative;z-index:1}
 .hero-kicker{margin:0 0 8px;color:#BCE8DA;font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
@@ -78,33 +81,11 @@ tfoot td{font-weight:700;border-top:2px solid var(--teal)}
 .ctl{padding:0 0 14px}
 #err{background:#FBE9E9;border:1px solid #D99;border-radius:8px;padding:12px;margin:16px 20px}
 @media(max-width:900px){.home-hero{grid-template-columns:minmax(0,1fr) minmax(230px,.8fr)}.row.wide{grid-template-columns:1fr}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:640px){.top{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "actions" "filters";gap:12px}.top-actions{flex-wrap:wrap}.filters{gap:8px}.filters label{flex:1 1 calc(50% - 8px)}.filters select{min-width:0;width:100%}nav{flex-wrap:nowrap}.home-hero{grid-template-columns:1fr;gap:12px}.hero-brands{gap:6px}.kp-brand{width:56px}.kp-brand img{width:37px}.polio-brand{width:108px}.polio-brand img{width:90px}.unicef-brand{width:96px}.unicef-brand img{width:78px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{padding:13px}.row{grid-template-columns:1fr}.box{height:300px}.map{height:360px}}
+@media(max-width:640px){.top{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "actions" "filters";gap:12px}body.summary-route .top{grid-template-areas:"hero" "actions" "filters"}.top-actions{flex-wrap:wrap}.filters{gap:8px}.filters label{flex:1 1 calc(50% - 8px)}.filters select{min-width:0;width:100%}nav{flex-wrap:nowrap}.home-hero{grid-template-columns:1fr;gap:12px}.hero-brands{gap:6px}.kp-brand{width:56px}.kp-brand img{width:37px}.polio-brand{width:108px}.polio-brand img{width:90px}.unicef-brand{width:96px}.unicef-brand img{width:78px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{padding:13px}.row{grid-template-columns:1fr}.box{height:300px}.map{height:360px}}
 </style>
 </head>
-<body>
+<body class="summary-route">
 <div class="top">
-  <div class="top-heading">
-    <span class="top-kicker">KP SECURITY INCIDENT MONITORING</span>
-    <h1 id="title">Provincial Summary</h1>
-    <p class="sub" id="sub">Loading data…</p>
-  </div>
-  <div class="top-actions">
-    <button id="export" type="button" disabled>Export Excel</button>
-    <button id="exportPpt" type="button" disabled>Export PPT</button>
-  </div>
-  <div class="filters">
-    <label>Year<select id="yr"><option value="">All</option></select></label>
-    <label>Month<select id="mo"><option value="">All</option></select></label>
-    <label>District<select id="dist"><option value="">All</option></select></label>
-    <label>Incident type<select id="typ"><option value="">All</option></select></label>
-  </div>
-</div>
-<nav id="nav">
-  <a href="#summary">Provincial summary</a><a href="#monthly">Monthly</a><a href="#quarterly">Quarterly</a><a href="#half">Half year</a><a href="#yearly">Yearly</a><a href="#maps">Maps</a>
-</nav>
-<div id="err" hidden>Could not read the data. If you use data.csv, keep it next to index.html and open the page through GitHub Pages or a local server. If you use a Google Sheet, check the published CSV link in DATA_URL.</div>
-<main>
-<div class="page" id="p-summary">
   <section class="home-hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <p class="hero-kicker">Khyber Pakhtunkhwa · Campaign Safety</p>
@@ -128,6 +109,28 @@ tfoot td{font-weight:700;border-top:2px solid var(--teal)}
       <figcaption class="hero-art-caption">Photo supplied by dashboard owner · Location not verified</figcaption>
     </figure>
   </section>
+  <div class="top-heading">
+    <span class="top-kicker">KP SECURITY INCIDENT MONITORING</span>
+    <h1 id="title">Provincial Summary</h1>
+    <p class="sub" id="sub">Loading data…</p>
+  </div>
+  <div class="top-actions">
+    <button id="export" type="button" disabled>Export Excel</button>
+    <button id="exportPpt" type="button" disabled>Export PPT</button>
+  </div>
+  <div class="filters">
+    <label>Year<select id="yr"><option value="">All</option></select></label>
+    <label>Month<select id="mo"><option value="">All</option></select></label>
+    <label>District<select id="dist"><option value="">All</option></select></label>
+    <label>Incident type<select id="typ"><option value="">All</option></select></label>
+  </div>
+</div>
+<nav id="nav">
+  <a href="#summary">Provincial summary</a><a href="#monthly">Monthly</a><a href="#quarterly">Quarterly</a><a href="#half">Half year</a><a href="#yearly">Yearly</a><a href="#maps">Maps</a>
+</nav>
+<div id="err" hidden>Could not read the data. If you use data.csv, keep it next to index.html and open the page through GitHub Pages or a local server. If you use a Google Sheet, check the published CSV link in DATA_URL.</div>
+<main>
+<div class="page" id="p-summary">
   <div class="cards" id="cards"></div>
   <div class="row wide">
     <div class="panel"><h2>Incidents by month</h2><div class="box"><canvas id="sMonth"></canvas></div></div>
@@ -282,6 +285,7 @@ function topBar(id,keyF,n,h,color){
 
 function route(){
   const p=(location.hash||'#summary').slice(1),ok=['summary','monthly','quarterly','half','yearly','maps'].includes(p)?p:'summary';
+  document.body.classList.toggle('summary-route',ok==='summary');
   document.querySelectorAll('.page').forEach(e=>e.classList.toggle('on',e.id==='p-'+ok));
   document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+ok));
   $('#title').textContent={summary:'Provincial Summary',monthly:'Monthly Comparison',quarterly:'Quarterly Incidents',half:'Half Year Incidents',yearly:'Yearly Incidents',maps:'Incidents Maps'}[ok];
