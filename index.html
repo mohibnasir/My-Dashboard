@@ -9,6 +9,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
 :root{--navy:#0A1450;--bg:#F3F3F3}
 *{box-sizing:border-box}
@@ -19,6 +20,8 @@ h1{margin:0;font-size:30px;color:var(--navy);font-weight:800}
 .filters{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
 .filters label,.ctl label{display:flex;flex-direction:column;font-size:12px;color:#555;gap:2px}
 select{font:inherit;padding:5px 8px;border:1px solid #bbb;background:#fff;min-width:130px}
+button{font:inherit;padding:7px 12px;border:0;background:var(--navy);color:#fff;font-weight:600;cursor:pointer}
+button:disabled{background:#999;cursor:wait}
 nav{display:flex;flex-wrap:wrap;padding:0 20px;background:#fff;border-bottom:3px solid var(--navy)}
 nav a{padding:9px 16px;color:var(--navy);text-decoration:none;font-weight:600}
 nav a.on{background:var(--navy);color:#fff}
@@ -56,6 +59,7 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF}
     <label>District<select id="dist"><option value="">All</option></select></label>
     <label>Incident type<select id="typ"><option value="">All</option></select></label>
   </div>
+  <button id="export" type="button" disabled>Export Excel</button>
   <p class="sub" id="sub">Loading data…</p>
 </div>
 <nav id="nav">
@@ -155,7 +159,7 @@ function parseRow(o){
   const r={y:t.y,m:t.m,q:Math.floor(t.m/3),h:t.m<6?0:1,dist:niceDist(o['District']),type:niceType(o['Type of Incident']),
     ks:num(o['SFs (killed_Casualties)']),kp:num(o['Police (killed_Casualties)']),kc:num(o['Civs (killed_Casualties)']),kt:num(o['Terrorists (killed_Casualties)']),
     is:num(o['SFs (injured_Casualties)']),ip:num(o['Police (injured_Casualties)']),ic:num(o['Civs (injured_Casualties)']),it:num(o['Terrorists (injured_Casualties)']),
-    arr:num(o['Terrorists Arrested']),abd:num(o['Total'])||ABD.reduce((s,k)=>s+num(o[k]),0),grp:grp(o['Claimed By'])};
+    arr:num(o['Terrorists Arrested']),abd:num(o['Total'])||ABD.reduce((s,k)=>s+num(o[k]),0),grp:grp(o['Claimed By']),source:o};
   r.kill=r.ks+r.kp+r.kc+r.kt;r.inj=r.is+r.ip+r.ic+r.it;
   const ll=String(o['Lat Long for Map']||'').split(',').map(parseFloat);if(!LL[r.dist]&&ll.length===2&&!isNaN(ll[0])&&!isNaN(ll[1]))LL[r.dist]=ll;
   return r;
@@ -171,6 +175,8 @@ fetch(DATA_URL).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{
   fill('#typ',[...new Set(all.map(r=>r.type))].sort().map(d=>[d,d]));
   ['yr','mo','dist','typ'].forEach(i=>$('#'+i).onchange=apply);
   $('#mk').onchange=route;
+  $('#export').disabled=false;
+  $('#export').onclick=exportExcel;
   window.addEventListener('hashchange',route);apply();
 }).catch(()=>{$('#err').hidden=false;$('#sub').textContent=''});
 
@@ -266,6 +272,74 @@ function drawMaps(){
     Object.entries(m).forEach(([d,v])=>LL[d]&&L.circleMarker(LL[d],{radius:4+Math.sqrt(v/mx)*24,color:'#8E1B2E',weight:1,fillColor:'#D9485F',fillOpacity:.6}).bindTooltip(d+': '+v+' incidents').addTo(mp));
     maps.push(mp);
   });
+}
+function exportExcel(){
+  if(!window.XLSX){alert('Excel export is unavailable. Please check your internet connection and reload the dashboard.');return}
+  const button=$('#export'),active=(location.hash||'#summary').slice(1);
+  button.disabled=true;
+  try{
+    const book=XLSX.utils.book_new();
+    const append=(name,rows)=>{
+      const sheet=XLSX.utils.aoa_to_sheet(rows);
+      sheet['!cols']=rows[0].map((_,i)=>({wch:Math.min(40,Math.max(12,...rows.slice(0,100).map(row=>String(row[i]??'').length+2)))}));
+      XLSX.utils.book_append_sheet(book,sheet,name.slice(0,31));
+    };
+    const filterValues=[
+      ['Filter','Selection'],
+      ['Year',$('#yr').selectedOptions[0].text],
+      ['Month',$('#mo').selectedOptions[0].text],
+      ['District',$('#dist').selectedOptions[0].text],
+      ['Incident type',$('#typ').selectedOptions[0].text]
+    ];
+    append('Filters',filterValues);
+
+    const rawHeaders=all.length?Object.keys(all[0].source):[];
+    const extraHeaders=['Dashboard district','Dashboard incident type','Claim group','Killed','Injured','Terrorists arrested','People abducted'];
+    append('Incident Data',[rawHeaders.concat(extraHeaders),...cur.map(r=>
+      rawHeaders.map(h=>r.source[h]??'').concat([r.dist,r.type,r.grp,r.kill,r.inj,r.arr,r.abd])
+    )]);
+
+    const pages=['summary','monthly','quarterly','half','yearly'];
+    document.querySelectorAll('.page').forEach(e=>e.classList.add('on'));
+    pages.forEach(page=>({summary,monthly,quarterly,half,yearly})[page]());
+
+    Object.entries(charts).forEach(([id,chart])=>{
+      const title=chart.canvas.closest('.panel').querySelector('h2').textContent;
+      const labels=chart.data.labels||[];
+      const datasets=chart.data.datasets||[];
+      append(id+' '+title,[
+        ['Category',...datasets.map(d=>d.label||'Value')],
+        ...labels.map((label,i)=>[label,...datasets.map(d=>{
+          const value=d.data[i];
+          return value&&typeof value==='object'?(value.y??value.x??''):value??'';
+        })])
+      ]);
+    });
+
+    if($('#mTab').rows.length)XLSX.utils.book_append_sheet(book,XLSX.utils.table_to_sheet($('#mTab')),'Month-wise Table');
+
+    const P=periods($('#mk').value),mapRows=[['Map period','District','Incidents','Mapped on map','Latitude','Longitude']];
+    P.keys.forEach((key,i)=>{
+      const totals=new Map();
+      cur.filter(r=>P.get(r)===key).forEach(r=>totals.set(r.dist,(totals.get(r.dist)||0)+1));
+      [...totals].sort((a,b)=>a[0].localeCompare(b[0])).forEach(([district,count])=>{
+        const ll=LL[district]||[];
+        mapRows.push([P.title[i],district,count,ll.length?'Yes':'No',ll[0]??'',ll[1]??'']);
+      });
+    });
+    append('Map Data',mapRows);
+
+    const filename='KP_Security_Incidents_'+new Date().toISOString().slice(0,10)+'.xlsx';
+    XLSX.writeFile(book,filename);
+    route();
+    location.hash=active;
+  }catch(error){
+    console.error('Excel export failed:',error);
+    alert('Excel export failed. Please try again or reload the dashboard.');
+    route();
+  }finally{
+    button.disabled=false;
+  }
 }
 </script>
 </body>
