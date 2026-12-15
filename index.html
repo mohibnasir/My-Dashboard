@@ -510,8 +510,12 @@ function svgToPng(svg,width,height){
   });
 }
 async function exportPresentation(){
-  const button=$('#exportPpt'),originalText=button.textContent;
-  button.disabled=true;button.textContent='Preparing PPT…';
+  const button=$('#exportPpt'),excelButton=$('#export'),originalText=button.textContent;
+  const controls=[...document.querySelectorAll('.filters select,#mk')],disabledState=controls.map(control=>control.disabled);
+  const nav=$('#nav'),navPointerEvents=nav.style.pointerEvents;
+  button.disabled=true;excelButton.disabled=true;button.textContent='Preparing PPT…';
+  controls.forEach(control=>control.disabled=true);
+  nav.style.pointerEvents='none';
   try{
     const PptxGenJS=await loadPptxGenerator();
     const pageNames=['summary','monthly','quarterly','half','yearly'];
@@ -610,7 +614,9 @@ async function exportPresentation(){
     alert('PowerPoint export failed: '+error.message);
   }finally{
     route();
-    button.disabled=false;button.textContent=originalText;
+    controls.forEach((control,i)=>control.disabled=disabledState[i]);
+    nav.style.pointerEvents=navPointerEvents;
+    button.disabled=false;excelButton.disabled=false;button.textContent=originalText;
   }
 }
 </script>
