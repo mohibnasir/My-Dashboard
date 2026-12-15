@@ -11,63 +11,93 @@
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
-:root{--navy:#0A1450;--bg:#F3F3F3}
+:root{--navy:#102A56;--teal:#148A78;--bg:#F4F7FB;--text:#243449;--line:#E4EAF1}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);font:14px/1.4 "Segoe UI",system-ui,sans-serif;color:#222}
-.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:14px 20px;background:#fff}
-h1{margin:0;font-size:30px;color:var(--navy);font-weight:800}
-.sub{width:100%;margin:-6px 0 0;color:#666;font-size:12px}
-.filters{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
-.filters label,.ctl label{display:flex;flex-direction:column;font-size:12px;color:#555;gap:2px}
-select{font:inherit;padding:5px 8px;border:1px solid #bbb;background:#fff;min-width:130px}
-button{font:inherit;padding:7px 12px;border:0;background:var(--navy);color:#fff;font-weight:600;cursor:pointer}
-button:disabled{background:#999;cursor:wait}
-nav{display:flex;flex-wrap:wrap;padding:0 20px;background:#fff;border-bottom:3px solid var(--navy)}
-nav a{padding:9px 16px;color:var(--navy);text-decoration:none;font-weight:600}
-nav a.on{background:var(--navy);color:#fff}
-:focus-visible{outline:3px solid #E0A526;outline-offset:1px}
-main{padding:16px 20px;max-width:1440px;margin:0 auto}
+body{margin:0;background:var(--bg);font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--text)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"heading actions" "filters filters";align-items:center;gap:14px 24px;padding:18px clamp(16px,3vw,40px);background:#fff;border-bottom:1px solid var(--line)}
+.top-heading{grid-area:heading}
+.top-kicker{display:block;margin-bottom:2px;color:var(--teal);font-size:10px;font-weight:800;letter-spacing:.12em}
+h1{margin:0;font-size:clamp(22px,2.4vw,30px);line-height:1.2;color:var(--navy);font-weight:750}
+.sub{width:auto;margin:4px 0 0;color:#657387;font-size:12px}
+.top-actions{grid-area:actions;display:flex;align-items:center;gap:8px}
+.filters{grid-area:filters;display:flex;gap:10px 14px;flex-wrap:wrap;align-items:end}
+.filters label,.ctl label{display:flex;flex-direction:column;font-size:11px;color:#526174;gap:4px;font-weight:600}
+select{font:inherit;padding:7px 28px 7px 10px;border:1px solid #D3DCE7;border-radius:7px;background:#fff;min-width:138px;color:#26384d}
+button{font:inherit;padding:8px 13px;border:1px solid var(--navy);border-radius:7px;background:var(--navy);color:#fff;font-weight:650;cursor:pointer;transition:background .15s ease,transform .15s ease}
+button:hover:not(:disabled){background:#1b3d70;transform:translateY(-1px)}
+button:disabled{background:#8994a3;border-color:#8994a3;cursor:wait}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:0 clamp(12px,3vw,40px);background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
+nav a{padding:11px 14px;color:#56667c;text-decoration:none;font-weight:650;font-size:13px;border-bottom:3px solid transparent;white-space:nowrap}
+nav a:hover{color:var(--navy);background:#F7F9FC}
+nav a.on{color:var(--navy);border-bottom-color:var(--teal)}
+:focus-visible{outline:3px solid #E0A526;outline-offset:2px}
+main{padding:22px clamp(16px,3vw,40px);max-width:1520px;margin:0 auto}
 .page{display:none}.page.on{display:block}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}
-.card{background:#fff;text-align:center;padding:14px 8px;box-shadow:2px 3px 6px #0003}
-.card b{display:block;font-size:42px;font-weight:400;line-height:1.15}
-.card span{color:#555}
-.row{display:grid;gap:14px;margin-bottom:14px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
-.row.wide{grid-template-columns:2fr 1fr}
-.panel{background:#fff;box-shadow:2px 3px 6px #0003;min-width:0}
-.panel h2{margin:0;background:var(--navy);color:#fff;font-size:15px;padding:4px 10px;font-weight:600}
-.box{height:330px;padding:8px;position:relative}
+.home-hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(270px,.85fr);align-items:center;gap:24px;min-height:278px;margin-bottom:20px;padding:clamp(22px,3vw,36px);overflow:hidden;position:relative;border-radius:16px;background:linear-gradient(120deg,#102A56 0%,#145B65 100%);color:#fff;box-shadow:0 10px 28px #102a561f}
+.home-hero:before{content:"";position:absolute;width:380px;height:380px;right:-110px;top:-210px;border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 36px #ffffff0a,0 0 0 76px #ffffff08;pointer-events:none}
+.hero-copy,.hero-art{position:relative;z-index:1}
+.hero-kicker{margin:0 0 8px;color:#BCE8DA;font-size:11px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+.hero-title{max-width:650px;margin:0;color:#fff;font-size:clamp(24px,3vw,36px);line-height:1.14;letter-spacing:-.02em}
+.hero-copy>p{max-width:620px;margin:12px 0 0;color:#DFEAF0;font-size:14px}
+.hero-brands{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:22px}
+.brand-tile{height:62px;display:flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #fff;border-radius:9px;background:#fff}
+.brand-tile img{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.kp-brand{width:68px}
+.kp-brand img{width:43px;height:46px}
+.polio-brand{width:128px;background:#0B254D;border-color:#ffffff55}
+.polio-brand img{width:108px;height:auto}
+.unicef-brand{width:112px}
+.unicef-brand img{width:94px;height:auto}
+.brand-caption{margin-top:7px!important;font-size:10px!important;color:#BDD0DC!important}
+.hero-art{min-height:205px;display:flex;align-items:center;justify-content:center}
+.hero-art svg{display:block;width:min(100%,410px);height:auto;max-height:235px;overflow:visible}
+.hero-art-caption{position:absolute;right:4px;bottom:-6px;color:#C6D9E2;font-size:9px;text-align:right}
+.cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.card{background:#fff;text-align:left;padding:15px 16px;border:1px solid var(--line);border-top:3px solid var(--teal);border-radius:10px;box-shadow:0 3px 12px #203a5b0a}
+.card b{display:block;margin-bottom:4px;color:var(--navy);font-size:clamp(25px,2.4vw,34px);font-weight:700;line-height:1.15}
+.card span{color:#657387;font-size:12px}
+.row{display:grid;gap:16px;margin-bottom:16px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
+.row.wide{grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr)}
+.panel{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 14px #203a5b0b;min-width:0;overflow:hidden}
+.panel h2{margin:0;background:#fff;color:var(--navy);font-size:14px;padding:11px 14px;border-bottom:1px solid #E9EEF4;border-left:3px solid var(--teal);font-weight:700}
+.box{height:330px;padding:12px;position:relative}
 .map{height:420px;z-index:0}
 .map-status{margin:0 0 10px;color:#555;font-size:12px}
-.map-legend{background:#fff;padding:8px 10px;border:1px solid #999;border-radius:3px;box-shadow:0 1px 5px #0003;line-height:1.45}
+.map-legend{background:#fff;padding:8px 10px;border:1px solid #D3DCE7;border-radius:6px;box-shadow:0 1px 5px #0002;line-height:1.45}
 .map-legend strong{display:block;margin-bottom:4px}
 .map-legend i{display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;border:1px solid #555}
 .district-label-icon{background:transparent;border:0}
 .district-label{position:absolute;transform:translate(-50%,-50%);padding:1px 2px;border-radius:2px;background:#fffC;color:#172033;font-size:7px;font-weight:700;line-height:1.1;white-space:nowrap;text-shadow:0 1px #fff}
 .tw{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{padding:6px 10px;text-align:right;white-space:nowrap}
+th,td{padding:8px 12px;text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}
-th{border-bottom:1px solid #6CB4EE;font-weight:600}
-tbody tr:nth-child(even){background:#EEE}
-tfoot td{font-weight:700;border-top:2px solid #118DFF}
-.ctl{padding:10px 0}
-#err{background:#FBE9E9;border:1px solid #D99;padding:12px;margin:16px 20px}
-@media(max-width:800px){.row.wide{grid-template-columns:1fr}.filters{margin-left:0}}
+th{background:#F2F6FA;border-bottom:1px solid #DCE5EE;font-weight:700;color:#354861}
+tbody tr:nth-child(even){background:#F8FAFC}
+tfoot td{font-weight:700;border-top:2px solid var(--teal)}
+.ctl{padding:0 0 14px}
+#err{background:#FBE9E9;border:1px solid #D99;border-radius:8px;padding:12px;margin:16px 20px}
+@media(max-width:900px){.home-hero{grid-template-columns:minmax(0,1fr) minmax(230px,.8fr)}.row.wide{grid-template-columns:1fr}.cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.top{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "actions" "filters";gap:12px}.top-actions{flex-wrap:wrap}.filters{gap:8px}.filters label{flex:1 1 calc(50% - 8px)}.filters select{min-width:0;width:100%}nav{flex-wrap:nowrap}.home-hero{grid-template-columns:1fr;gap:12px}.hero-brands{gap:6px}.kp-brand{width:56px}.kp-brand img{width:37px}.polio-brand{width:108px}.polio-brand img{width:90px}.unicef-brand{width:96px}.unicef-brand img{width:78px}.hero-art{min-height:160px}.hero-art svg{max-height:180px}.hero-art-caption{bottom:-2px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{padding:13px}.row{grid-template-columns:1fr}.box{height:300px}.map{height:360px}}
 </style>
 </head>
 <body>
 <div class="top">
-  <h1 id="title">Provincial Summary</h1>
+  <div class="top-heading">
+    <span class="top-kicker">KP SECURITY INCIDENT MONITORING</span>
+    <h1 id="title">Provincial Summary</h1>
+    <p class="sub" id="sub">Loading data…</p>
+  </div>
+  <div class="top-actions">
+    <button id="export" type="button" disabled>Export Excel</button>
+    <button id="exportPpt" type="button" disabled>Export PPT</button>
+  </div>
   <div class="filters">
     <label>Year<select id="yr"><option value="">All</option></select></label>
     <label>Month<select id="mo"><option value="">All</option></select></label>
     <label>District<select id="dist"><option value="">All</option></select></label>
     <label>Incident type<select id="typ"><option value="">All</option></select></label>
   </div>
-  <button id="export" type="button" disabled>Export Excel</button>
-  <button id="exportPpt" type="button" disabled>Export PPT</button>
-  <p class="sub" id="sub">Loading data…</p>
 </div>
 <nav id="nav">
   <a href="#summary">Provincial summary</a><a href="#monthly">Monthly</a><a href="#quarterly">Quarterly</a><a href="#half">Half year</a><a href="#yearly">Yearly</a><a href="#maps">Maps</a>
@@ -75,6 +105,70 @@ tfoot td{font-weight:700;border-top:2px solid #118DFF}
 <div id="err" hidden>Could not read the data. If you use data.csv, keep it next to index.html and open the page through GitHub Pages or a local server. If you use a Google Sheet, check the published CSV link in DATA_URL.</div>
 <main>
 <div class="page" id="p-summary">
+  <section class="home-hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="hero-kicker">Khyber Pakhtunkhwa · Campaign Safety</p>
+      <h2 class="hero-title" id="hero-title">Security incident overview for polio campaign planning</h2>
+      <p>Explore reported incidents, casualties, and district patterns to support monitoring and informed response.</p>
+      <div class="hero-brands" aria-label="Programme and partner organizations">
+        <a class="brand-tile kp-brand" href="https://kp.gov.pk/" target="_blank" rel="noopener noreferrer" title="Government of Khyber Pakhtunkhwa">
+          <img src="assets/kp-government.svg" alt="Government of Khyber Pakhtunkhwa">
+        </a>
+        <a class="brand-tile polio-brand" href="https://www.poliofreepakistan.gov.pk/" target="_blank" rel="noopener noreferrer" title="Pakistan Polio Eradication Programme">
+          <img src="assets/polio-programme.png" alt="Pakistan Polio Eradication Programme">
+        </a>
+        <a class="brand-tile unicef-brand" href="https://www.unicef.org/pakistan/polio" target="_blank" rel="noopener noreferrer" title="UNICEF Pakistan">
+          <img src="assets/unicef.png" alt="UNICEF">
+        </a>
+      </div>
+      <p class="brand-caption">Official programme and partner logos · Conceptual illustration, not a specific incident</p>
+    </div>
+    <div class="hero-art" role="img" aria-label="Illustration of a female polio vaccinator carrying an OPV vaccine carrier alongside a KP Police constable in a mountainous KP setting">
+      <svg viewBox="0 0 460 260" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="sceneSky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D8F1EB"/><stop offset="1" stop-color="#AEDFD5"/></linearGradient>
+          <linearGradient id="vestColor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#23A994"/><stop offset="1" stop-color="#147A73"/></linearGradient>
+        </defs>
+        <rect x="17" y="12" width="426" height="224" rx="22" fill="url(#sceneSky)" opacity=".96"/>
+        <circle cx="363" cy="58" r="25" fill="#F5D98B" opacity=".92"/>
+        <path d="M17 150 102 75l64 63 58-48 83 68 64-54 72 56v76H17Z" fill="#7DB9A5"/>
+        <path d="m17 174 72-52 56 48 69-49 90 61 74-40 65 34v60H17Z" fill="#4B9482"/>
+        <path d="M17 193q96-24 174 7t252-4v40H17Z" fill="#2C766E"/>
+        <path d="M242 236q-10-28-4-48t27-32" fill="none" stroke="#E8D7B3" stroke-width="15" stroke-linecap="round"/>
+        <path d="M320 58c-12 0-22 10-22 22 0 18 22 39 22 39s22-21 22-39c0-12-10-22-22-22Z" fill="#fff" opacity=".94"/>
+        <circle cx="320" cy="80" r="10" fill="#148A78"/>
+        <text x="320" y="83" fill="#fff" font-size="7" font-weight="800" text-anchor="middle">KP</text>
+        <path d="M368 128a35 35 0 0 1 36 0v26c0 26-18 40-36 49-18-9-36-23-36-49v-26a35 35 0 0 1 36 0Z" fill="#fff" stroke="#148A78" stroke-width="4"/>
+        <path d="m352 155 11 11 22-24" fill="none" stroke="#148A78" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+        <ellipse cx="153" cy="102" rx="17" ry="19" fill="#E8B993"/>
+        <path d="M129 130q24-18 48 0l15 61q-39 8-78 0Z" fill="#F3F7F2"/>
+        <path d="M137 100q-2-25 16-30 20 0 22 25l-5 10-6-14q-10 10-25 11l-3 8-5-8Z" fill="#D95F70"/>
+        <path d="M137 120q15 9 29 0l16 31-11 8-16-21-15 22-14-9Z" fill="#D95F70"/>
+        <path d="M141 133h25l12 52h-48Z" fill="url(#vestColor)"/>
+        <path d="M134 142 116 160M174 141l13 17" fill="none" stroke="#E8B993" stroke-width="9" stroke-linecap="round"/>
+        <path d="M129 187h19l-2 34h-23l-5-14ZM153 187h18l11 34h-22l-10-14Z" fill="#D4E1E4"/>
+        <path d="M123 222h22m17 0h19" stroke="#203A54" stroke-width="7" stroke-linecap="round"/>
+        <path d="M92 166v-6q14-8 28 0v6" fill="none" stroke="#2B628D" stroke-width="3"/>
+        <rect x="82" y="165" width="49" height="35" rx="4" fill="#F7FAFC" stroke="#2B628D" stroke-width="2"/>
+        <rect x="84" y="165" width="45" height="8" rx="2" fill="#2B628D"/>
+        <text x="106" y="186" fill="#173B60" font-size="9" font-weight="800" text-anchor="middle">OPV</text>
+        <text x="106" y="194" fill="#52738B" font-size="5" text-anchor="middle">VACCINE</text>
+        <ellipse cx="229" cy="115" rx="15" ry="17" fill="#D9A47E"/>
+        <path d="M214 105q3-16 17-17 14 1 18 16h-35Z" fill="#17375B"/>
+        <path d="M211 104h41" stroke="#E4C878" stroke-width="3" stroke-linecap="round"/>
+        <path d="M210 114q0-17 18-19 18 1 20 19l-8-5-5-7-8 8-12-4Z" fill="#17375B"/>
+        <path d="M209 140q20-16 40 0l13 49h-66Z" fill="#234E7A"/>
+        <path d="M215 142h28l8 42h-44Z" fill="#37658B"/>
+        <rect x="216" y="148" width="29" height="11" rx="2" fill="#F4F7FA"/>
+        <text x="230.5" y="156" fill="#17375B" font-size="6" font-weight="800" text-anchor="middle">POLICE</text>
+        <circle cx="248" cy="166" r="4" fill="#E4C878"/>
+        <path d="M214 145 198 162M247 145l12 19" fill="none" stroke="#D9A47E" stroke-width="8" stroke-linecap="round"/>
+        <path d="M214 188h16l-1 33h-20ZM235 188h15l9 33h-21Z" fill="#1D3D63"/>
+        <path d="M205 222h19m35 0h-18" stroke="#172F49" stroke-width="7" stroke-linecap="round"/>
+      </svg>
+      <span class="hero-art-caption">Female vaccinator · OPV carrier · KP Police</span>
+    </div>
+  </section>
   <div class="cards" id="cards"></div>
   <div class="row wide">
     <div class="panel"><h2>Incidents by month</h2><div class="box"><canvas id="sMonth"></canvas></div></div>
