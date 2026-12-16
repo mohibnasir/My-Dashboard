@@ -147,7 +147,7 @@ tfoot td{font-weight:700;border-top:2px solid var(--teal)}
   <div class="panel" style="margin-bottom:14px"><h2>Month-wise incident details</h2><div class="tw"><table id="mTab"></table></div></div>
   <div class="row">
     <div class="panel"><h2>Share of each month by year</h2><div class="box"><canvas id="mYr"></canvas></div></div>
-    <div class="panel"><h2>Incidents by claim</h2><div class="box"><canvas id="mClaim"></canvas></div></div>
+    <div class="panel"><h2>Monthly incidents by claim group</h2><div class="box"><canvas id="mClaim"></canvas></div></div>
   </div>
 </div>
 
@@ -234,7 +234,9 @@ function parseRow(o){
 const decode=b=>{try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('windows-1252').decode(b)}};
 
 fetch(DATA_URL).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>{
-  all=Papa.parse(decode(b),{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim()}).data.map(parseRow).filter(Boolean);
+  const parsed=Papa.parse(decode(b),{skipEmptyLines:'greedy'});
+  const headers=parsed.data.shift().map(h=>String(h||'').trim());
+  all=parsed.data.map(values=>parseRow(Object.fromEntries(headers.map((header,i)=>[header,values[i]??''])))).filter(Boolean);
   const fill=(s,l)=>l.forEach(([v,t])=>$(s).add(new Option(t,v)));
   fill('#yr',[...new Set(all.map(r=>r.y))].sort().map(y=>[y,y]));
   fill('#mo',MO.map((m,i)=>[i,m]));
@@ -306,8 +308,13 @@ function monthly(){
   mk('mKI','bar',MN,[{label:'Killed',backgroundColor:'#0A1450',data:pc(k,j)},{label:'Injured',backgroundColor:'#A68B00',data:pc(j,k)}],{st:true,pct:true});
   const tot=MN.map((_,i)=>cur.filter(r=>r.m===i).length);
   mk('mYr','bar',MN,ys.map(y=>({label:y,backgroundColor:yc(y),data:MN.map((_,i)=>tot[i]?cur.filter(r=>r.y===y&&r.m===i).length/tot[i]*100:0)})),{st:true,pct:true});
-  const cl=new Map();cur.forEach(r=>cl.set(r.grp,(cl.get(r.grp)||0)+1));const l=[...cl].sort((a,b)=>b[1]-a[1]);
-  mk('mClaim','bar',l.map(x=>x[0]),[bar(l.map(x=>x[1]),'#118DFF')]);
+  const claimGroups=[...new Set(cur.map(r=>r.grp))].sort((a,b)=>cur.filter(r=>r.grp===b).length-cur.filter(r=>r.grp===a).length);
+  const claimColors=['#118DFF','#12239E','#E66C37','#148A78','#6B007B','#A68B00'];
+  mk('mClaim','bar',MN,claimGroups.map((group,i)=>({
+    label:group,
+    backgroundColor:claimColors[i%claimColors.length],
+    data:MN.map((_,month)=>cur.filter(r=>r.m===month&&r.grp===group).length)
+  })),{st:true});
   const C=[['Incidents'],['Police killed',r=>r.kp],['SFs killed',r=>r.ks],['Civilians killed',r=>r.kc],['Terrorists killed',r=>r.kt],['Police injured',r=>r.ip],['Civilians injured',r=>r.ic],['SFs injured',r=>r.is],['Terrorists injured',r=>r.it],['Total killed',r=>r.kill],['Total injured',r=>r.inj],['Total abduction',r=>r.abd],['Terrorists arrested',r=>r.arr]];
   const row=(n,rs)=>`<tr><td>${n}</td>${C.map(c=>`<td>${fmt(c[1]?sum(rs,c[1]):rs.length)}</td>`).join('')}</tr>`;
   $('#mTab').innerHTML=`<thead><tr><th>Month</th>${C.map(c=>`<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${MO.map((m,i)=>row(m,cur.filter(r=>r.m===i))).join('')}</tbody><tfoot>${row('Total',cur)}</tfoot>`;
