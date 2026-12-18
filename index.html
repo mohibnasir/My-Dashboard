@@ -511,14 +511,20 @@ async function finalizePresentation(pptx,JSZip,filename){
   const presentationFile=archive.file('ppt/presentation.xml');
   if(!presentationFile)throw new Error('The generated PowerPoint is missing its presentation metadata.');
   let xml=await presentationFile.async('string');
-  const notesMaster=xml.match(/<p:notesMasterIdLst\b[\s\S]*?<\/p:notesMasterIdLst>/);
-  const masterListEnd='</p:sldMasterIdLst>';
-  const masterListIndex=xml.indexOf(masterListEnd);
-  if(!notesMaster||masterListIndex<0)throw new Error('Could not finalize the PowerPoint presentation metadata.');
-  xml=xml.replace(notesMaster[0],'');
-  const insertionPoint=xml.indexOf(masterListEnd)+masterListEnd.length;
-  xml=xml.slice(0,insertionPoint)+notesMaster[0]+xml.slice(insertionPoint);
+  xml=xml.replace(/<p:notesMasterIdLst\b[\s\S]*?<\/p:notesMasterIdLst>/,'');
   archive.file('ppt/presentation.xml',xml);
+  const relationshipFiles=Object.keys(archive.files).filter(name=>
+    name==='ppt/_rels/presentation.xml.rels'||/^ppt\/slides\/_rels\/slide\d+\.xml\.rels$/.test(name)
+  );
+  for(const name of relationshipFiles){
+    const relationships=await archive.file(name).async('string');
+    archive.file(name,relationships.replace(/<Relationship\b(?=[^>]*\bType="[^"]*\/notes(?:Master|Slide)")[^>]*\/>/g,''));
+  }
+  const contentTypes=archive.file('[Content_Types].xml');
+  if(!contentTypes)throw new Error('The generated PowerPoint is missing its content-type manifest.');
+  const contentXml=await contentTypes.async('string');
+  archive.file('[Content_Types].xml',contentXml.replace(/<Override\b(?=[^>]*\bPartName="\/ppt\/notes(?:Slides|Masters)\/")[^>]*\/>/g,''));
+  Object.keys(archive.files).filter(name=>/^ppt\/notes(?:Slides|Masters)\//.test(name)).forEach(name=>archive.remove(name));
   const file=await archive.generateAsync({
     type:'blob',
     mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'
@@ -844,7 +850,7 @@ async function exportPresentation(){
       'Missing fields are retained',
       fmt(analysis.unlocated)+' selected records have no stated district; '+fmt(analysis.untyped)+' have no stated incident type. Year comparisons are not annualized.','64748B');
 
-    const filename='KP_Security_Incidents_Analysis_Validated_'+new Date().toISOString().slice(0,10)+'.pptx';
+    const filename='KP_Security_Incidents_Analysis_'+new Date().toISOString().slice(0,10)+'.pptx';
     await finalizePresentation(pptx,JSZip,filename);
   }catch(error){
     console.error('PowerPoint export failed:',error);
