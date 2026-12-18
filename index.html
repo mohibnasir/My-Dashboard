@@ -494,11 +494,60 @@ function loadPptxGenerator(){
   return pptxLoadPromise;
 }
 function addSlideTitle(slide,title,pageNumber){
-  slide.background={color:'F3F3F3'};
-  slide.addText(title,{x:.45,y:.2,w:12.4,h:.42,fontFace:'Arial',fontSize:20,bold:true,color:'0A1450',margin:0});
-  slide.addText('KP Security Incidents Dashboard  |  '+fmt(cur.length)+' incidents  |  '+pageNumber,{
-    x:.45,y:7.18,w:12.4,h:.18,fontFace:'Arial',fontSize:8,color:'666666',margin:0
+  slide.background={color:'F5F7FB'};
+  slide.addShape('rect',{x:0,y:0,w:13.333,h:.08,line:{color:'148A78',transparency:100},fill:{color:'148A78'}});
+  slide.addText('KP SECURITY INCIDENT ANALYSIS',{x:.48,y:.19,w:5.8,h:.18,fontFace:'Arial',fontSize:8,bold:true,charSpacing:1.2,color:'148A78',margin:0});
+  slide.addText(title,{x:.48,y:.43,w:12.3,h:.43,fontFace:'Arial',fontSize:21,bold:true,color:'102A56',margin:0});
+  slide.addShape('line',{x:.48,y:7.04,w:12.35,h:0,line:{color:'DCE4ED',width:.8}});
+  slide.addText('KP Security Incidents Dashboard  |  '+fmt(cur.length)+' selected records  |  '+pageNumber,{
+    x:.48,y:7.12,w:12.35,h:.18,fontFace:'Arial',fontSize:8,color:'64748B',margin:0
   });
+}
+function topEntries(records,key){
+  const counts=new Map();
+  records.forEach(record=>counts.set(key(record),(counts.get(key(record))||0)+1));
+  return[...counts].sort((a,b)=>b[1]-a[1]);
+}
+function percentText(value,total){
+  return total?Math.round(value/total*100)+'%':'0%';
+}
+function presentationAnalysis(){
+  const located=cur.filter(record=>record.dist!=='Not stated');
+  const typed=cur.filter(record=>record.type!=='Not stated');
+  const districts=topEntries(located,record=>record.dist);
+  const types=topEntries(typed,record=>record.type);
+  const months=MO.map((name,index)=>({name,count:cur.filter(record=>record.m===index).length}));
+  const populatedMonths=months.filter(month=>month.count);
+  const peakMonth=populatedMonths.slice().sort((a,b)=>b.count-a.count)[0];
+  const quietMonth=populatedMonths.slice().sort((a,b)=>a.count-b.count)[0];
+  return{
+    located:located.length,typed:typed.length,districts,types,months,
+    peakMonth,quietMonth,
+    killed:sum(cur,record=>record.kill),injured:sum(cur,record=>record.inj),
+    civilianKilled:sum(cur,record=>record.kc),civilianInjured:sum(cur,record=>record.ic),
+    abducted:sum(cur,record=>record.abd),
+    unlocated:cur.length-located.length,untyped:cur.length-typed.length
+  };
+}
+function addMetricCard(slide,x,y,w,label,value,accent='148A78'){
+  slide.addShape('rect',{x,y,w,h:.86,rectRadius:.08,fill:{color:'FFFFFF'},line:{color:'DCE4ED',width:.8}});
+  slide.addShape('rect',{x,y,w:.055,h:.86,line:{color:accent,transparency:100},fill:{color:accent}});
+  slide.addText(fmt(value),{x:x+.16,y:y+.13,w:w-.28,h:.34,fontFace:'Arial',fontSize:22,bold:true,color:'102A56',margin:0,fit:'shrink'});
+  slide.addText(label,{x:x+.16,y:y+.54,w:w-.28,h:.18,fontFace:'Arial',fontSize:9,color:'64748B',margin:0,fit:'shrink'});
+}
+function addInsightCard(slide,x,y,w,h,kicker,title,body,accent='148A78'){
+  slide.addShape('rect',{x,y,w,h,rectRadius:.08,fill:{color:'FFFFFF'},line:{color:'DCE4ED',width:.8}});
+  slide.addShape('rect',{x,y,w:.06,h,line:{color:accent,transparency:100},fill:{color:accent}});
+  slide.addText(kicker.toUpperCase(),{x:x+.22,y:y+.16,w:w-.42,h:.18,fontFace:'Arial',fontSize:8,bold:true,charSpacing:.8,color:accent,margin:0});
+  slide.addText(title,{x:x+.22,y:y+.43,w:w-.42,h:.3,fontFace:'Arial',fontSize:14,bold:true,color:'102A56',margin:0,fit:'shrink'});
+  slide.addText(body,{x:x+.22,y:y+.83,w:w-.42,h:h-1.0,fontFace:'Arial',fontSize:10.5,color:'425466',margin:0,breakLine:false,valign:'top',fit:'shrink'});
+}
+function addChartToSlide(slide,id,x,y,w,h){
+  const chart=charts[id];
+  if(!chart)throw new Error('Chart not ready for presentation: '+id);
+  const title=chart.canvas.closest('.panel').querySelector('h2').textContent;
+  slide.addText(title,{x,y,w,h:.24,fontFace:'Arial',fontSize:11,bold:true,color:'102A56',margin:0,fit:'shrink'});
+  addImageContain(slide,chart.canvas.toDataURL('image/png'),x,y+.3,w,h-.3,chart.canvas.width/chart.canvas.height);
 }
 function addImageContain(slide,data,x,y,w,h,aspect){
   let drawW=w,drawH=h;
@@ -593,52 +642,128 @@ async function exportPresentation(){
     pptx.layout='LAYOUT_WIDE';
     pptx.author='KP Security Incidents Dashboard';
     pptx.subject='Filtered KP security incidents dashboard presentation';
-    pptx.title='KP Security Incidents Dashboard';
+    pptx.title='KP Security Incidents — Analysis and Narrative';
     pptx.theme={headFontFace:'Arial',bodyFontFace:'Arial',lang:'en-US'};
 
-    const filters=['yr','mo','dist','typ'].map(id=>$('#'+id).labels[0].textContent+': '+$('#'+id).selectedOptions[0].text).join('   |   ');
+    const filters=['yr','mo','dist','typ'].map(id=>{
+      const select=$('#'+id);
+      return select.closest('label').childNodes[0].textContent.trim()+': '+select.selectedOptions[0].text;
+    }).join('   |   ');
+    const analysis=presentationAnalysis();
+    const topDistrict=analysis.districts[0],topType=analysis.types[0];
+    const districtShare=topDistrict?percentText(topDistrict[1],analysis.located):'—';
+    const typeShare=topType?percentText(topType[1],analysis.typed):'—';
+    const scopeNote=cur.length
+      ?'Records shown follow the dashboard filters. Figures describe recorded incidents, not population-adjusted risk.'
+      :'No records match the selected filters. Choose a broader filter to populate the analysis.';
     const cover=pptx.addSlide();
-    cover.background={color:'F3F3F3'};
-    cover.addText('KP Security Incidents',{x:.7,y:.65,w:12,h:.75,fontFace:'Arial',fontSize:30,bold:true,color:'0A1450',margin:0});
-    cover.addText('Dashboard presentation  |  '+new Date().toLocaleDateString('en-US'),{
-      x:.72,y:1.45,w:12,h:.35,fontFace:'Arial',fontSize:15,color:'555555',margin:0
+    cover.background={color:'102A56'};
+    cover.addShape('rect',{x:0,y:0,w:.14,h:7.5,line:{color:'148A78',transparency:100},fill:{color:'148A78'}});
+    cover.addShape('ellipse',{x:10.25,y:-1.55,w:4.7,h:4.7,line:{color:'FFFFFF',transparency:86,width:1.3},fill:{color:'102A56',transparency:100}});
+    cover.addShape('ellipse',{x:10.9,y:-.88,w:3.35,h:3.35,line:{color:'FFFFFF',transparency:90,width:1.2},fill:{color:'102A56',transparency:100}});
+    cover.addText('KHYBER PAKHTUNKHWA  /  CAMPAIGN SAFETY',{x:.72,y:.58,w:11.8,h:.24,fontFace:'Arial',fontSize:10,bold:true,charSpacing:1.6,color:'9FE0CF',margin:0});
+    cover.addText('Security incident',{x:.72,y:1.08,w:10.8,h:.55,fontFace:'Arial',fontSize:34,bold:true,color:'FFFFFF',margin:0,fit:'shrink'});
+    cover.addText('analysis',{x:.72,y:1.67,w:10.8,h:.55,fontFace:'Arial',fontSize:34,bold:true,color:'FFFFFF',margin:0,fit:'shrink'});
+    cover.addText('A presentation of reported patterns, human impact, and district-level distribution.',{
+      x:.75,y:2.48,w:10.9,h:.42,fontFace:'Arial',fontSize:15,color:'DCE8F2',margin:0,fit:'shrink'
     });
-    cover.addText(filters,{x:.72,y:2.05,w:12,h:.55,fontFace:'Arial',fontSize:11,color:'444444',breakLine:false,margin:0});
+    cover.addShape('rect',{x:.72,y:3.24,w:11.9,h:.64,rectRadius:.08,fill:{color:'FFFFFF',transparency:91},line:{color:'FFFFFF',transparency:78,width:.6}});
+    cover.addText(filters,{x:.94,y:3.42,w:11.45,h:.25,fontFace:'Arial',fontSize:10,color:'FFFFFF',margin:0,fit:'shrink'});
     const metrics=[
-      ['Incidents',cur.length],['Killed',sum(cur,r=>r.kill)],['Injured',sum(cur,r=>r.inj)],
-      ['Terrorists arrested',sum(cur,r=>r.arr)],['People abducted',sum(cur,r=>r.abd)]
+      ['Reported incidents',cur.length],['Killed',analysis.killed],['Injured',analysis.injured],
+      ['People abducted',analysis.abducted]
     ];
     metrics.forEach(([label,value],i)=>{
-      const x=.55+i*2.48;
-      cover.addShape('rect',{x,y:3.1,w:2.3,h:1.35,rectRadius:.08,fill:{color:'FFFFFF'},line:{color:'D5DCE8',width:1}});
-      cover.addText(fmt(value),{x:x+.12,y:3.32,w:2.06,h:.48,fontFace:'Arial',fontSize:24,color:'0A1450',align:'center',margin:0});
-      cover.addText(label,{x:x+.1,y:3.9,w:2.1,h:.28,fontFace:'Arial',fontSize:10,color:'555555',align:'center',margin:0});
+      const x=.72+i*3.02;
+      cover.addShape('rect',{x,y:4.35,w:2.78,h:1.08,rectRadius:.08,fill:{color:'FFFFFF',transparency:91},line:{color:'FFFFFF',transparency:78,width:.7}});
+      cover.addText(fmt(value),{x:x+.18,y:4.57,w:2.4,h:.37,fontFace:'Arial',fontSize:23,bold:true,color:'FFFFFF',align:'left',margin:0});
+      cover.addText(label,{x:x+.18,y:5.05,w:2.4,h:.2,fontFace:'Arial',fontSize:9,color:'DCE8F2',margin:0});
     });
-    cover.addText('Killed and injured totals include terrorists. Source: dashboard incident data.',{
-      x:.72,y:6.7,w:12,h:.25,fontFace:'Arial',fontSize:9,color:'666666',margin:0
+    cover.addText('Prepared '+new Date().toLocaleDateString('en-US')+'  ·  Source: dashboard incident data  ·  Killed/injured include all groups',{
+      x:.74,y:6.76,w:11.9,h:.2,fontFace:'Arial',fontSize:9,color:'C8D6E4',margin:0,fit:'shrink'
+    });
+
+    let pageNumber=2;
+    const executive=pptx.addSlide();
+    addSlideTitle(executive,'Executive readout',pageNumber++);
+    const executiveItems=[
+      topType
+        ?{kicker:'Incident profile',title:topType[0],body:topType[1]+' records ('+typeShare+') among '+fmt(analysis.typed)+' records with a stated incident type.'}
+        :{kicker:'Incident profile',title:'No stated incident types',body:'The selected records do not contain a stated incident type.'},
+      topDistrict
+        ?{kicker:'Geographic distribution',title:topDistrict[0],body:topDistrict[1]+' records ('+districtShare+') among '+fmt(analysis.located)+' records with a stated district.'}
+        :{kicker:'Geographic distribution',title:'No stated districts',body:'The selected records do not contain a stated district.'},
+      analysis.peakMonth
+        ?{kicker:'Timing',title:analysis.peakMonth.name+' has the most records',body:fmt(analysis.peakMonth.count)+' incident records; '+analysis.quietMonth.name+' has the fewest ('+fmt(analysis.quietMonth.count)+'). Raw counts are not adjusted for exposure or reporting completeness.'}
+        :{kicker:'Timing',title:'No dated records in this selection',body:'A month-by-month pattern cannot be summarized for the selected records.'}
+    ];
+    executiveItems.forEach((item,index)=>addInsightCard(executive,.55,1.12+index*1.58,8.05,1.42,item.kicker,item.title,item.body,index===1?'D99622':'148A78'));
+    addInsightCard(executive,8.86,1.12,3.9,2.0,'How to read this','Records are not rates',scopeNote+' Reporting coverage and missing fields can affect the patterns shown.','D99622');
+    addInsightCard(executive,8.86,3.3,3.9,1.62,'Data completeness',
+      fmt(analysis.unlocated)+' without a stated district',
+      fmt(analysis.untyped)+' without a stated incident type in the selected records.','64748B');
+    executive.addText('Use these findings as a descriptive snapshot for monitoring; they do not establish cause or predict future incidents.',{
+      x:.58,y:6.0,w:12.1,h:.46,fontFace:'Arial',fontSize:11,bold:true,color:'425466',margin:0,fit:'shrink'
+    });
+
+    const profile=pptx.addSlide();
+    addSlideTitle(profile,'Incident profile and timing',pageNumber++);
+    addChartToSlide(profile,'sMonth',.5,1.08,6.05,4.85);
+    addChartToSlide(profile,'sType',6.82,1.08,6.0,4.85);
+    profile.addText(analysis.peakMonth
+      ?'Highest monthly record count: '+analysis.peakMonth.name+' ('+fmt(analysis.peakMonth.count)+'). This is a count of reported records, not an exposure-adjusted rate.'
+      :'No dated records are available for a monthly comparison.',{
+      x:.56,y:6.15,w:12.15,h:.42,fontFace:'Arial',fontSize:11,color:'425466',margin:0,fit:'shrink'
+    });
+
+    const geography=pptx.addSlide();
+    addSlideTitle(geography,'Where records are concentrated',pageNumber++);
+    addChartToSlide(geography,'sDist',.48,1.08,7.75,5.75);
+    addInsightCard(geography,8.52,1.25,4.25,1.9,'Leading district',
+      topDistrict?topDistrict[0]:'No district stated',
+      topDistrict?fmt(topDistrict[1])+' records ('+districtShare+' of records with a stated district).':'There are no stated districts in the selected records.','148A78');
+    addInsightCard(geography,8.52,3.36,4.25,1.55,'Coverage',
+      fmt(analysis.located)+' records with a district',
+      fmt(analysis.unlocated)+' selected records have no stated district. Counts may understate geographic coverage.','D99622');
+    geography.addText('District counts show where records are assigned; they are not measures of population-level risk.',{
+      x:8.55,y:5.22,w:4.15,h:.78,fontFace:'Arial',fontSize:10,color:'64748B',margin:0,fit:'shrink'
+    });
+
+    const impact=pptx.addSlide();
+    addSlideTitle(impact,'Reported human impact',pageNumber++);
+    const impactMetrics=[
+      ['Killed · all groups',analysis.killed],['Injured · all groups',analysis.injured],
+      ['Civilians killed / injured',analysis.civilianKilled+analysis.civilianInjured],
+      ['People abducted',analysis.abducted]
+    ];
+    impactMetrics.forEach((metric,index)=>addMetricCard(impact,.52+index*3.12,1.05,2.84,metric[0],metric[1],index===2?'D99622':'148A78'));
+    addChartToSlide(impact,'yKill',.5,2.2,6.08,3.85);
+    addChartToSlide(impact,'yInj',6.78,2.2,6.05,3.85);
+    impact.addText('Killed and injured totals include terrorists, consistent with the dashboard calculation. Civilian figure combines civilian deaths and injuries; it is not an incident count.',{
+      x:.56,y:6.23,w:12.1,h:.43,fontFace:'Arial',fontSize:10,color:'64748B',margin:0,fit:'shrink'
+    });
+
+    const quarterlySlide=pptx.addSlide();
+    addSlideTitle(quarterlySlide,'Quarterly comparison',pageNumber++);
+    addChartToSlide(quarterlySlide,'qBar',.5,1.08,6.05,4.85);
+    addChartToSlide(quarterlySlide,'qType',6.82,1.08,6.0,4.85);
+    quarterlySlide.addText('Quarterly counts compare the records available in each quarter. Year totals may reflect partial reporting periods and are not annualized.',{
+      x:.56,y:6.15,w:12.15,h:.42,fontFace:'Arial',fontSize:11,color:'425466',margin:0,fit:'shrink'
     });
 
     const sections=[
-      {title:'Provincial Summary',ids:['sMonth','sType','sDist']},
-      {title:'Monthly Comparison',ids:['mLine','mKI','mYr','mClaim']},
-      {title:'Quarterly Incidents',ids:['qBar','qDist','qType']},
-      {title:'Half Year Incidents',ids:['hBar','hDist','hType','hKill','hInj']},
-      {title:'Yearly Incidents',ids:['yBar','yDist','yType','yKill','yInj']}
+      {title:'Monthly detail',ids:['mLine','mKI','mYr','mClaim']},
+      {title:'Quarterly detail',ids:['qDist']},
+      {title:'Half-year detail',ids:['hBar','hDist','hType','hKill','hInj']},
+      {title:'Yearly detail',ids:['yBar','yDist','yType']}
     ];
-    let pageNumber=2;
     sections.forEach(section=>{
       for(let start=0;start<section.ids.length;start+=4){
-        const ids=section.ids.slice(start,start+4);
         const slide=pptx.addSlide();
-        addSlideTitle(slide,section.title+(start?' - Continued':''),pageNumber++);
-        ids.forEach((id,index)=>{
-          const chart=charts[id];
-          if(!chart)throw new Error('Chart not ready for presentation: '+id);
-          const title=chart.canvas.closest('.panel').querySelector('h2').textContent;
-          const column=index%2,row=Math.floor(index/2);
-          const cellX=.4+column*6.37,cellY=.92+row*3.1,cellW=6.1,cellH=2.9;
-          slide.addText(title,{x:cellX,y:cellY,w:cellW,h:.24,fontFace:'Arial',fontSize:11,bold:true,color:'0A1450',margin:0});
-          addImageContain(slide,chart.canvas.toDataURL('image/png'),cellX,cellY+.26,cellW,cellH-.26,chart.canvas.width/chart.canvas.height);
+        addSlideTitle(slide,section.title+(start?' · continued':''),pageNumber++);
+        section.ids.slice(start,start+4).forEach((id,index)=>{
+          const x=.48+(index%2)*6.32,y=1.05+Math.floor(index/2)*2.93;
+          addChartToSlide(slide,id,x,y,6.0,2.72);
         });
       }
     });
@@ -646,13 +771,13 @@ async function exportPresentation(){
     const tableRows=[...$('#mTab').querySelectorAll('tr')].map(row=>[...row.cells].map(cell=>cell.textContent.trim()));
     if(tableRows.length){
       const slide=pptx.addSlide();
-      addSlideTitle(slide,'Month-wise Incident Details',pageNumber++);
+      addSlideTitle(slide,'Appendix · Month-wise incident details',pageNumber++);
       const styledRows=tableRows.map((row,i)=>row.map(text=>({
-        text,options:{bold:i===0||i===tableRows.length-1,color:i===0?'FFFFFF':'222222',fill:{color:i===0?'0A1450':i%2?'FFFFFF':'F0F2F5'}}
+        text,options:{bold:i===0||i===tableRows.length-1,color:i===0?'FFFFFF':'263449',fill:{color:i===0?'102A56':i%2?'FFFFFF':'F0F4F8'}}
       })));
       slide.addTable(styledRows,{
-        x:.38,y:1.05,w:12.55,rowH:.38,
-        fontFace:'Arial',fontSize:7,margin:.035,border:{type:'solid',color:'D7DDE6',pt:.4},valign:'mid'
+        x:.38,y:1.12,w:12.55,rowH:.37,
+        fontFace:'Arial',fontSize:7.2,margin:.035,border:{type:'solid',color:'D7DDE6',pt:.4},valign:'mid'
       });
     }
 
@@ -665,11 +790,25 @@ async function exportPresentation(){
     const max=Math.max(0,...mapCounts.flatMap(counts=>[...counts.values()])),scale=heatScale(max);
     for(let i=0;i<comparison.keys.length;i++){
       const slide=pptx.addSlide();
-      addSlideTitle(slide,comparison.title[i]+' - District Incident Map',pageNumber++);
+      addSlideTitle(slide,'Appendix · '+comparison.title[i]+' district map',pageNumber++);
       const svg=makePresentationMapSvg(features,comparison.title[i],mapCounts[i],scale);
       const image=await svgToPng(svg,1400,700);
       addImageContain(slide,image,.4,.82,12.5,6.2,2);
     }
+
+    const method=pptx.addSlide();
+    addSlideTitle(method,'Appendix · Scope and interpretation',pageNumber++);
+    addInsightCard(method,.58,1.18,5.95,2.05,'Selection',filters,
+      fmt(cur.length)+' records are included in this presentation. Filters are applied before the figures and narratives are calculated.');
+    addInsightCard(method,6.82,1.18,5.95,2.05,'Casualty totals',
+      'Killed and injured include all groups',
+      'The dashboard totals include security forces, police, civilians, and terrorists. Civilian-only figures are identified separately.');
+    addInsightCard(method,.58,3.55,5.95,2.05,'Interpretation',
+      'Counts are descriptive',
+      'No population, exposure, or deployment denominator is available here. Counts should not be interpreted as risk rates or causal evidence.','D99622');
+    addInsightCard(method,6.82,3.55,5.95,2.05,'Data quality',
+      'Missing fields are retained',
+      fmt(analysis.unlocated)+' selected records have no stated district; '+fmt(analysis.untyped)+' have no stated incident type. Year comparisons are not annualized.','64748B');
 
     const filename='KP_Security_Incidents_'+new Date().toISOString().slice(0,10)+'.pptx';
     await pptx.writeFile({fileName:filename});

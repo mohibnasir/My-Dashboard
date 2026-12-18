@@ -1,6 +1,8 @@
 # My Dashboard
 
-Use **Export PPT** to download a PowerPoint presentation for the current filters. It includes summary figures, charts, the monthly details table, and district heat maps.
+Use **Export PPT** to download a presentation for the current filters. The deck opens with an executive readout and automatically generated narrative insights, followed by readable trend, incident profile, district, and human-impact charts. It also includes detailed chart appendices, the monthly details table, and district heat maps.
+
+Narrative findings recalculate from the selected records. They describe reported counts, not population-adjusted risk; missing district and incident-type fields are disclosed, casualty totals include all groups, and year comparisons are not annualized.
 
 The Monthly Comparison page includes a month-wise stacked chart of incidents by claim group.
 
