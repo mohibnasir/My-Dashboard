@@ -844,7 +844,7 @@ async function exportPresentation(){
       'Missing fields are retained',
       fmt(analysis.unlocated)+' selected records have no stated district; '+fmt(analysis.untyped)+' have no stated incident type. Year comparisons are not annualized.','64748B');
 
-    const filename='KP_Security_Incidents_'+new Date().toISOString().slice(0,10)+'.pptx';
+    const filename='KP_Security_Incidents_Analysis_Validated_'+new Date().toISOString().slice(0,10)+'.pptx';
     await finalizePresentation(pptx,JSZip,filename);
   }catch(error){
     console.error('PowerPoint export failed:',error);
