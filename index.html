@@ -204,6 +204,7 @@ const yc=y=>YC[y]||'#6B007B';
 const BOUNDARY_URL='kp-district-boundaries.geojson';
 const SHORT_DISTRICT_LABELS={'Abbottabad':'Abbot.','Chitral Lower':'Chitral L','Chitral Upper':'Chitral U','Dir Lower':'Dir L','Dir Upper':'Dir U','Kohistan Lower':'Kohistan L','Kohistan Upper':'Kohistan U','Kolai Palas':'K. Palas','Lakki Marwat':'Lakki M.','North Waziristan':'N. Wazir','South Waziristan Lower':'SW Lower','South Waziristan Upper':'SW Upper'};
 const shortDistrictLabel=name=>SHORT_DISTRICT_LABELS[name]||name;
+const districtKey=value=>String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const DMAP={dikhan:'DI Khan','wazir-n':'North Waziristan','wazir-slower':'South Waziristan Lower','wazir-supper':'South Waziristan Upper',lakkimrwt:'Lakki Marwat',dirlower:'Dir Lower',dirupper:'Dir Upper',chitrallower:'Chitral Lower',chitralupper:'Chitral Upper',abotabad:'Abbottabad',charsada:'Charsadda',bajour:'Bajaur'};
 const TMAP={'armed atttack':'Armed Attack','armed attack/ abduction':'Armed Attack','quad copter attack':'Quadcopter Attack','ied detonated':'IED Detonation','ibo':'IBO','assasination':'Assassination','asassination':'Assassination','assessination':'Assassination','standoff attack':'Stand Off Attack','staff off attack':'Stand Off Attack','abduction/seizure':'Abduction','abduction/hostage':'Abduction','abduction attempt':'Abduction','attempted abduction':'Abduction','counter terrorism operation':'Police/Military Operation','police operation':'Police/Military Operation','military operation':'Police/Military Operation','police/military operation':'Police/Military Operation'};
 const LL={},ABD=['SF (abduction)','Police (Abduction)','Health Worker (civs, abduction)','Govt Employee (civs, abduction)','Peace Committee (civs, abduction)','Security Guards (civs, abduction)','Labour (civs, abduction)','Other (civs, abduction)','Other (abduction)','Private Company Emplyees'];
@@ -364,9 +365,14 @@ function drawMaps(){
     if(render!==mapRender)return;
     const data=P.keys.map(k=>{
       const m=new Map();
-      cur.filter(r=>P.get(r)===k).forEach(r=>m.set(r.dist,(m.get(r.dist)||0)+1));
+      cur.filter(r=>P.get(r)===k).forEach(r=>{
+        const key=districtKey(r.dist);
+        m.set(key,(m.get(key)||0)+1);
+      });
       return m;
     });
+    const boundaryKeys=new Set(features.map(f=>districtKey(f.properties.district||f.properties.label)));
+    const unmapped=cur.filter(r=>!boundaryKeys.has(districtKey(r.dist)));
     const max=Math.max(0,...data.flatMap(m=>[...m.values()]));
     const{colors,breaks,fillFor}=heatScale(max);
     data.forEach((counts,i)=>{
@@ -374,13 +380,13 @@ function drawMaps(){
       const featuresLayer=L.geoJSON({type:'FeatureCollection',features},{
         style:f=>{
           const d=f.properties;
-          const value=d.district?counts.get(d.district)||0:0;
+          const value=counts.get(districtKey(d.district||d.label))||0;
           return{color:'#26364a',weight:1.5,opacity:.9,fillColor:fillFor(value),fillOpacity:.82};
         },
         onEachFeature:(f,layer)=>{
           const {label,district}=f.properties;
-          const value=district?counts.get(district)||0:0;
-          layer.bindTooltip(`${esc(label)}: ${fmt(value)} incidents`,{sticky:true});
+          const value=counts.get(districtKey(district||label))||0;
+          layer.bindTooltip(`${esc(label||district)}: ${fmt(value)} incidents`,{sticky:true});
           L.marker(layer.getBounds().getCenter(),{
             icon:L.divIcon({className:'district-label-icon',html:`<span class="district-label">${esc(shortDistrictLabel(label))}</span>`,iconSize:[1,1],iconAnchor:[0,0]}),
             interactive:false,keyboard:false,zIndexOffset:1000
@@ -406,7 +412,9 @@ function drawMaps(){
       legend.addTo(mp);
       maps.push(mp);
     });
-    status.textContent='District boundaries from the supplied KP 2026 shapefile, including separate Upper/Lower Chitral, South Waziristan, and Kohistan boundaries.';
+    const unmappedNames=[...new Set(unmapped.map(r=>r.dist))];
+    status.textContent='District boundaries from the supplied KP 2026 shapefile, including separate Upper/Lower Chitral, South Waziristan, and Kohistan boundaries.'+
+      (unmapped.length?' '+fmt(unmapped.length)+' selected record'+(unmapped.length===1?' is':'s are')+' not shown because the district name does not match a boundary ('+unmappedNames.slice(0,4).join(', ')+(unmappedNames.length>4?', …':'')+').':'');
   }).catch(error=>{
     if(render!==mapRender)return;
     console.error('Could not load district boundaries:',error);
@@ -582,12 +590,68 @@ function addInsightCard(slide,x,y,w,h,kicker,title,body,accent='148A78'){
   slide.addText(title,{x:x+.22,y:y+.43,w:w-.42,h:.3,fontFace:'Arial',fontSize:14,bold:true,color:'102A56',margin:0,fit:'shrink'});
   slide.addText(body,{x:x+.22,y:y+.83,w:w-.42,h:h-1.0,fontFace:'Arial',fontSize:10.5,color:'425466',margin:0,breakLine:false,valign:'top',fit:'shrink'});
 }
-function addChartToSlide(slide,id,x,y,w,h){
+function chartHexColor(value,fallback){
+  if(Array.isArray(value))value=value[0];
+  const match=typeof value==='string'?value.match(/^#([0-9a-f]{6})/i):null;
+  return match?match[1].toUpperCase():fallback;
+}
+function addChartToSlide(pptx,slide,id,x,y,w,h){
   const chart=charts[id];
   if(!chart)throw new Error('Chart not ready for presentation: '+id);
   const title=chart.canvas.closest('.panel').querySelector('h2').textContent;
   slide.addText(title,{x,y,w,h:.24,fontFace:'Arial',fontSize:11,bold:true,color:'102A56',margin:0,fit:'shrink'});
-  addImageContain(slide,chart.canvas.toDataURL('image/png'),x,y+.3,w,h-.3,chart.canvas.width/chart.canvas.height);
+  const labels=(chart.data.labels||[]).map(label=>String(label));
+  const datasets=chart.data.datasets||[];
+  const horizontal=chart.options.indexAxis==='y';
+  const stacked=Object.values(chart.options.scales||{}).some(axis=>axis.stacked===true);
+  const valueScale=chart.options.scales?.[horizontal?'x':'y']||{};
+  const percentage=valueScale.max===100;
+  const series=datasets.map(dataset=>({
+    name:String(dataset.label||title),
+    labels,
+    values:dataset.data.map(value=>Number.isFinite(Number(value))?Number(value):0)
+  }));
+  const colors=datasets.map((dataset,index)=>chartHexColor(
+    dataset.borderColor||dataset.backgroundColor,['118DFF','12239E','E66C37','148A78','6B007B'][index%5]
+  ));
+  const chartType=chart.config.type==='line'?pptx.ChartType.line:pptx.ChartType.bar;
+  slide.addChart(chartType,series,{
+    x,y:y+.3,w,h:h-.3,
+    chartColors:colors,
+    chartArea:{fill:{color:'FFFFFF'},border:{color:'FFFFFF',pt:0}},
+    plotArea:{fill:{color:'FFFFFF'},border:{color:'FFFFFF',pt:0}},
+    showTitle:false,
+    showLegend:datasets.length>1,
+    legendPos:'b',
+    legendFontFace:'Arial',
+    legendFontSize:8,
+    legendColor:'526174',
+    catAxisLabelFontFace:'Arial',
+    catAxisLabelFontSize:labels.length>10?8:9,
+    catAxisLabelColor:'526174',
+    catAxisLineShow:false,
+    catAxisOrientation:horizontal?'maxMin':'minMax',
+    valAxisLabelFontFace:'Arial',
+    valAxisLabelFontSize:8,
+    valAxisLabelColor:'64748B',
+    valAxisLabelFormatCode:percentage?'0"%"':'#,##0',
+    valAxisMinVal:0,
+    valAxisMaxVal:percentage?100:undefined,
+    valAxisMajorUnit:percentage?20:undefined,
+    valAxisLineShow:false,
+    valGridLine:{color:'E5EBF2',size:1},
+    showValue:datasets.length===1&&labels.length<=10,
+    dataLabelColor:'334155',
+    dataLabelFontFace:'Arial',
+    dataLabelFontSize:8,
+    dataLabelPosition:'outEnd',
+    barDir:horizontal?'bar':'col',
+    barGrouping:stacked?'stacked':'clustered',
+    barGapWidthPct:55,
+    lineSize:2,
+    lineDataSymbol:'circle',
+    lineDataSymbolSize:4
+  });
 }
 function addImageContain(slide,data,x,y,w,h,aspect){
   let drawW=w,drawH=h;
@@ -595,11 +659,11 @@ function addImageContain(slide,data,x,y,w,h,aspect){
   else drawW=h*aspect;
   slide.addImage({data,x:x+(w-drawW)/2,y:y+(h-drawH)/2,w:drawW,h:drawH});
 }
-function makePresentationMapSvg(features,title,counts,scale){
+function makePresentationMapSvg(features,title,counts,scale,unmappedCount,unmappedNames){
   const width=1400,height=700,left=45,top=25,mapWidth=1035,mapHeight=650,points=[];
   const project=point=>{
     const lat=Math.max(-85,Math.min(85,point[1]))*Math.PI/180;
-    return[point[0],Math.log(Math.tan(Math.PI/4+lat/2))];
+    return[point[0]*Math.PI/180,Math.log(Math.tan(Math.PI/4+lat/2))];
   };
   const collect=(coordinates,out)=>{
     if(typeof coordinates[0]==='number')out.push(project(coordinates));
@@ -611,36 +675,53 @@ function makePresentationMapSvg(features,title,counts,scale){
   const ratio=Math.min(mapWidth/(maxX-minX),mapHeight/(maxY-minY));
   const offsetX=left+(mapWidth-(maxX-minX)*ratio)/2;
   const offsetY=top+(mapHeight-(maxY-minY)*ratio)/2;
-  const position=point=>{
-    const p=project(point);
-    return[offsetX+(p[0]-minX)*ratio,offsetY+(maxY-p[1])*ratio];
+  const positionProjected=p=>[offsetX+(p[0]-minX)*ratio,offsetY+(maxY-p[1])*ratio];
+  const position=point=>positionProjected(project(point));
+  const polygonsFor=feature=>feature.geometry.type==='Polygon'?[feature.geometry.coordinates]:feature.geometry.coordinates;
+  const centroidFor=ring=>{
+    const projected=ring.map(project);
+    let area=0,cx=0,cy=0;
+    for(let i=0;i<projected.length-1;i++){
+      const current=projected[i],next=projected[i+1];
+      const cross=current[0]*next[1]-next[0]*current[1];
+      area+=cross;
+      cx+=(current[0]+next[0])*cross;
+      cy+=(current[1]+next[1])*cross;
+    }
+    if(Math.abs(area)<1e-10){
+      return{x:projected.reduce((sum,p)=>sum+p[0],0)/projected.length,
+        y:projected.reduce((sum,p)=>sum+p[1],0)/projected.length,area:0};
+    }
+    return{x:cx/(3*area),y:cy/(3*area),area:Math.abs(area/2)};
   };
   let paths='',labels='';
   features.forEach(feature=>{
-    const rings=feature.geometry.coordinates;
-    const path=rings.map(polygon=>polygon.map(ring=>{
+    const polygons=polygonsFor(feature);
+    const path=polygons.map(polygon=>polygon.map(ring=>{
       const points=ring.map(position);
       return'M'+points.map((point,i)=>(i?'L':'')+point[0].toFixed(1)+' '+point[1].toFixed(1)).join(' ')+'Z';
     }).join(' ')).join(' ');
-    const district=feature.properties.district;
-    const value=district?counts.get(district)||0:0;
-    paths+=`<path d="${path}" fill="${scale.fillFor(value)}" stroke="#26364a" stroke-width="1.7" fill-rule="evenodd"><title>${esc(feature.properties.label)}: ${fmt(value)} incidents</title></path>`;
-    const districtPoints=[];
-    collect(feature.geometry.coordinates,districtPoints);
-    const px=districtPoints.map(point=>position(point)[0]),py=districtPoints.map(point=>position(point)[1]);
-    const x=(Math.min(...px)+Math.max(...px))/2,y=(Math.min(...py)+Math.max(...py))/2;
-    labels+=`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#172033" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(shortDistrictLabel(feature.properties.label))}</text>`;
+    const district=feature.properties.district||feature.properties.label;
+    const label=feature.properties.label||district;
+    const value=counts.get(districtKey(district))||0;
+    paths+=`<path d="${path}" fill="${scale.fillFor(value)}" stroke="#26364a" stroke-width="1.5" fill-rule="evenodd"><title>${esc(label)}: ${fmt(value)} incidents</title></path>`;
+    const center=polygons.map(polygon=>centroidFor(polygon[0])).sort((a,b)=>b.area-a.area)[0];
+    const [x,y]=positionProjected([center.x,center.y]);
+    labels+=`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" dominant-baseline="middle" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="#172033" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(shortDistrictLabel(label))}</text>`;
   });
-  let legend='<rect x="1120" y="445" width="245" height="210" rx="8" fill="#ffffff" stroke="#999"/><text x="1140" y="475" font-family="Arial,sans-serif" font-size="20" font-weight="700" fill="#222">Incidents</text>';
+  let legend=`<rect x="1095" y="365" width="280" height="320" rx="10" fill="#ffffff" stroke="#CBD5E1" stroke-width="2"/><text x="1118" y="398" font-family="Arial,sans-serif" font-size="18" font-weight="700" fill="#102A56">${esc(title)} · incidents</text>`;
   const rows=[{label:'0',color:'#e8edf2'}];
   scale.breaks.forEach((upper,i)=>{
     const lower=i?scale.breaks[i-1]+1:1;
     rows.push({label:lower+(upper>lower?'-'+upper:''),color:scale.colors[i]});
   });
   rows.forEach((row,i)=>{
-    const y=495+i*25;
-    legend+=`<rect x="1140" y="${y}" width="18" height="18" fill="${row.color}" stroke="#555"/><text x="1168" y="${y+14}" font-family="Arial,sans-serif" font-size="15" fill="#222">${row.label}</text>`;
+    const y=425+i*25;
+    legend+=`<rect x="1118" y="${y}" width="18" height="18" rx="3" fill="${row.color}" stroke="#64748B"/><text x="1148" y="${y+14}" font-family="Arial,sans-serif" font-size="14" fill="#263449">${row.label}</text>`;
   });
+  const names=(unmappedNames||[]).slice(0,4).join(', ')+(unmappedNames&&unmappedNames.length>4?', …':'');
+  legend+=`<line x1="1118" y1="590" x2="1352" y2="590" stroke="#E2E8F0"/><text x="1118" y="615" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="${unmappedCount?'#B45309':'#148A78'}">${unmappedCount?'Not mapped: '+fmt(unmappedCount)+' record'+(unmappedCount===1?'':'s'):'All records match a district boundary'}</text>`;
+  if(names)legend+=`<text x="1118" y="638" font-family="Arial,sans-serif" font-size="11" fill="#64748B">${esc(names)}</text>`;
   return`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#fff"/>${paths}${labels}${legend}</svg>`;
 }
 function svgToPng(svg,width,height){
@@ -748,8 +829,8 @@ async function exportPresentation(){
 
     const profile=pptx.addSlide();
     addSlideTitle(profile,'Incident profile and timing',pageNumber++);
-    addChartToSlide(profile,'sMonth',.5,1.08,6.05,4.85);
-    addChartToSlide(profile,'sType',6.82,1.08,6.0,4.85);
+    addChartToSlide(pptx,profile,'sMonth',.5,1.08,6.05,4.85);
+    addChartToSlide(pptx,profile,'sType',6.82,1.08,6.0,4.85);
     profile.addText(analysis.peakMonth
       ?'Highest monthly record count: '+analysis.peakMonth.name+' ('+fmt(analysis.peakMonth.count)+'). This is a count of reported records, not an exposure-adjusted rate.'
       :'No dated records are available for a monthly comparison.',{
@@ -758,7 +839,7 @@ async function exportPresentation(){
 
     const geography=pptx.addSlide();
     addSlideTitle(geography,'Where records are concentrated',pageNumber++);
-    addChartToSlide(geography,'sDist',.48,1.08,7.75,5.75);
+    addChartToSlide(pptx,geography,'sDist',.48,1.08,7.75,5.75);
     addInsightCard(geography,8.52,1.25,4.25,1.9,'Leading district',
       topDistrict?topDistrict[0]:'No district stated',
       topDistrict?fmt(topDistrict[1])+' records ('+districtShare+' of records with a stated district).':'There are no stated districts in the selected records.','148A78');
@@ -777,16 +858,16 @@ async function exportPresentation(){
       ['People abducted',analysis.abducted]
     ];
     impactMetrics.forEach((metric,index)=>addMetricCard(impact,.52+index*3.12,1.05,2.84,metric[0],metric[1],index===2?'D99622':'148A78'));
-    addChartToSlide(impact,'yKill',.5,2.2,6.08,3.85);
-    addChartToSlide(impact,'yInj',6.78,2.2,6.05,3.85);
+    addChartToSlide(pptx,impact,'yKill',.5,2.2,6.08,3.85);
+    addChartToSlide(pptx,impact,'yInj',6.78,2.2,6.05,3.85);
     impact.addText('Killed and injured totals include terrorists, consistent with the dashboard calculation. Civilian figure combines civilian deaths and injuries; it is not an incident count.',{
       x:.56,y:6.23,w:12.1,h:.43,fontFace:'Arial',fontSize:10,color:'64748B',margin:0,fit:'shrink'
     });
 
     const quarterlySlide=pptx.addSlide();
     addSlideTitle(quarterlySlide,'Quarterly comparison',pageNumber++);
-    addChartToSlide(quarterlySlide,'qBar',.5,1.08,6.05,4.85);
-    addChartToSlide(quarterlySlide,'qType',6.82,1.08,6.0,4.85);
+    addChartToSlide(pptx,quarterlySlide,'qBar',.5,1.08,6.05,4.85);
+    addChartToSlide(pptx,quarterlySlide,'qType',6.82,1.08,6.0,4.85);
     quarterlySlide.addText('Quarterly counts compare the records available in each quarter. Year totals may reflect partial reporting periods and are not annualized.',{
       x:.56,y:6.15,w:12.15,h:.42,fontFace:'Arial',fontSize:11,color:'425466',margin:0,fit:'shrink'
     });
@@ -803,7 +884,7 @@ async function exportPresentation(){
         addSlideTitle(slide,section.title+(start?' · continued':''),pageNumber++);
         section.ids.slice(start,start+4).forEach((id,index)=>{
           const x=.48+(index%2)*6.32,y=1.05+Math.floor(index/2)*2.93;
-          addChartToSlide(slide,id,x,y,6.0,2.72);
+          addChartToSlide(pptx,slide,id,x,y,6.0,2.72);
         });
       }
     });
@@ -822,17 +903,29 @@ async function exportPresentation(){
     }
 
     const features=await loadBoundaries(),comparison=periods($('#mk').value);
-    const mapCounts=comparison.keys.map(key=>{
+    const boundaryKeys=new Set(features.map(feature=>districtKey(feature.properties.district||feature.properties.label)));
+    const mapSlices=comparison.keys.map(key=>{
+      const records=cur.filter(record=>comparison.get(record)===key);
       const counts=new Map();
-      cur.filter(record=>comparison.get(record)===key).forEach(record=>counts.set(record.dist,(counts.get(record.dist)||0)+1));
-      return counts;
+      records.forEach(record=>{
+        const district=districtKey(record.dist);
+        counts.set(district,(counts.get(district)||0)+1);
+      });
+      const unmappedRecords=records.filter(record=>!boundaryKeys.has(districtKey(record.dist)));
+      return{
+        counts,
+        unmappedCount:unmappedRecords.length,
+        unmappedNames:[...new Set(unmappedRecords.map(record=>record.dist))]
+      };
     });
-    const max=Math.max(0,...mapCounts.flatMap(counts=>[...counts.values()])),scale=heatScale(max);
+    const max=Math.max(0,...mapSlices.flatMap(slice=>[...slice.counts]
+      .filter(([district])=>boundaryKeys.has(district)).map(([,value])=>value))),scale=heatScale(max);
     for(let i=0;i<comparison.keys.length;i++){
       const slide=pptx.addSlide();
       addSlideTitle(slide,'Appendix · '+comparison.title[i]+' district map',pageNumber++);
-      const svg=makePresentationMapSvg(features,comparison.title[i],mapCounts[i],scale);
-      const image=await svgToPng(svg,1400,700);
+      const slice=mapSlices[i];
+      const svg=makePresentationMapSvg(features,comparison.title[i],slice.counts,scale,slice.unmappedCount,slice.unmappedNames);
+      const image=await svgToPng(svg,2100,1050);
       addImageContain(slide,image,.4,.82,12.5,6.2,2);
     }
 
