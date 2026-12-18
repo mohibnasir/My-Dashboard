@@ -486,19 +486,53 @@ function loadPptxGenerator(){
   if(window.PptxGenJS)return Promise.resolve(window.PptxGenJS);
   if(!pptxLoadPromise)pptxLoadPromise=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    script.src='https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js';
+    script.src='https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js';
     script.onload=()=>window.PptxGenJS?resolve(window.PptxGenJS):reject(new Error('PowerPoint library did not initialize.'));
     script.onerror=()=>reject(new Error('Could not load the PowerPoint library. Check your internet connection.'));
     document.head.appendChild(script);
   }).catch(error=>{pptxLoadPromise=null;throw error});
   return pptxLoadPromise;
 }
+let pptxZipLoadPromise;
+function loadPptxZip(){
+  if(window.JSZip)return Promise.resolve(window.JSZip);
+  if(!pptxZipLoadPromise)pptxZipLoadPromise=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
+    script.onload=()=>window.JSZip?resolve(window.JSZip):reject(new Error('PowerPoint archive library did not initialize.'));
+    script.onerror=()=>reject(new Error('Could not load the PowerPoint archive library. Check your internet connection.'));
+    document.head.appendChild(script);
+  }).catch(error=>{pptxZipLoadPromise=null;throw error});
+  return pptxZipLoadPromise;
+}
+async function finalizePresentation(pptx,JSZip,filename){
+  const generated=await pptx.write({outputType:'blob'});
+  const archive=await JSZip.loadAsync(generated);
+  const presentationFile=archive.file('ppt/presentation.xml');
+  if(!presentationFile)throw new Error('The generated PowerPoint is missing its presentation metadata.');
+  let xml=await presentationFile.async('string');
+  const notesMaster=xml.match(/<p:notesMasterIdLst\b[\s\S]*?<\/p:notesMasterIdLst>/);
+  const masterListEnd='</p:sldMasterIdLst>';
+  const masterListIndex=xml.indexOf(masterListEnd);
+  if(!notesMaster||masterListIndex<0)throw new Error('Could not finalize the PowerPoint presentation metadata.');
+  xml=xml.replace(notesMaster[0],'');
+  const insertionPoint=xml.indexOf(masterListEnd)+masterListEnd.length;
+  xml=xml.slice(0,insertionPoint)+notesMaster[0]+xml.slice(insertionPoint);
+  archive.file('ppt/presentation.xml',xml);
+  const file=await archive.generateAsync({
+    type:'blob',
+    mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  });
+  const url=URL.createObjectURL(file),link=document.createElement('a');
+  link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function addSlideTitle(slide,title,pageNumber){
   slide.background={color:'F5F7FB'};
   slide.addShape('rect',{x:0,y:0,w:13.333,h:.08,line:{color:'148A78',transparency:100},fill:{color:'148A78'}});
   slide.addText('KP SECURITY INCIDENT ANALYSIS',{x:.48,y:.19,w:5.8,h:.18,fontFace:'Arial',fontSize:8,bold:true,charSpacing:1.2,color:'148A78',margin:0});
   slide.addText(title,{x:.48,y:.43,w:12.3,h:.43,fontFace:'Arial',fontSize:21,bold:true,color:'102A56',margin:0});
-  slide.addShape('line',{x:.48,y:7.04,w:12.35,h:0,line:{color:'DCE4ED',width:.8}});
+  slide.addShape('rect',{x:.48,y:7.04,w:12.35,h:.01,line:{color:'DCE4ED',transparency:100},fill:{color:'DCE4ED'}});
   slide.addText('KP Security Incidents Dashboard  |  '+fmt(cur.length)+' selected records  |  '+pageNumber,{
     x:.48,y:7.12,w:12.35,h:.18,fontFace:'Arial',fontSize:8,color:'64748B',margin:0
   });
@@ -630,7 +664,7 @@ async function exportPresentation(){
   controls.forEach(control=>control.disabled=true);
   nav.style.pointerEvents='none';
   try{
-    const PptxGenJS=await loadPptxGenerator();
+    const [PptxGenJS,JSZip]=await Promise.all([loadPptxGenerator(),loadPptxZip()]);
     const pageNames=['summary','monthly','quarterly','half','yearly'];
     document.querySelectorAll('.page').forEach(page=>page.classList.add('on'));
     pageNames.forEach(name=>({summary,monthly,quarterly,half,yearly})[name]());
@@ -777,7 +811,7 @@ async function exportPresentation(){
       })));
       slide.addTable(styledRows,{
         x:.38,y:1.12,w:12.55,rowH:.37,
-        fontFace:'Arial',fontSize:7.2,margin:.035,border:{type:'solid',color:'D7DDE6',pt:.4},valign:'mid'
+        fontFace:'Arial',fontSize:7.2,margin:.035,border:{type:'solid',color:'D7DDE6',pt:.4}
       });
     }
 
@@ -811,7 +845,7 @@ async function exportPresentation(){
       fmt(analysis.unlocated)+' selected records have no stated district; '+fmt(analysis.untyped)+' have no stated incident type. Year comparisons are not annualized.','64748B');
 
     const filename='KP_Security_Incidents_'+new Date().toISOString().slice(0,10)+'.pptx';
-    await pptx.writeFile({fileName:filename});
+    await finalizePresentation(pptx,JSZip,filename);
   }catch(error){
     console.error('PowerPoint export failed:',error);
     alert('PowerPoint export failed: '+error.message);
